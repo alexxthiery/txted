@@ -71,16 +71,21 @@ async function startDetached() {
     env: { ...process.env, TXTED_QUIET: '1' },
   });
   child.unref();
+  let exitCode = null;
+  child.on('exit', (code) => { exitCode = code; });
+  const logFile = path.join(home, 'server.log');
   for (let attempt = 0; attempt < 50; attempt++) {
     await new Promise((resolve) => setTimeout(resolve, 100));
+    if (exitCode !== null) throw new Error(`server exited with code ${exitCode} while starting; see ${logFile}`);
     const info = await runningServer();
     if (info && info.pid === child.pid) return info;
   }
-  throw new Error(`server did not start within 5 s; see ${path.join(home, 'server.log')}`);
+  throw new Error(`server did not start within 5 s; see ${logFile}`);
 }
 
 async function openFiles(files) {
   checkBundle();
+  loadConfig(home); // an invalid config is reported here, in the terminal
   const paths = files.map((file) => {
     const resolved = path.resolve(file);
     readDocument(resolved); // fail here, with a clear message, rather than in the browser
@@ -116,7 +121,14 @@ async function foreground() {
     log.error('crash', { message: error.message, stack: error.stack });
     process.exit(1);
   });
-  const { server, info } = await startServer({ home, log });
+  let started;
+  try {
+    started = await startServer({ home, log });
+  } catch (error) {
+    log.error('start-failed', { message: error.message });
+    throw error;
+  }
+  const { server, info } = started;
   const stop = (signal) => {
     log.info('stop', { signal });
     // Only forget the pid: port and token are kept so open tabs survive a restart.

@@ -4,6 +4,7 @@
 
 import { Prec } from '@codemirror/state';
 import { keymap } from '@codemirror/view';
+import { isolateHistory } from '@codemirror/commands';
 import { commentProblem, formatComment, commentFieldText } from './comments.js';
 import { commentField, chipClick, setRaw } from './decorations.js';
 import { openPopup } from './popup.js';
@@ -12,6 +13,9 @@ import { showBanner, clearBanner } from './api.js';
 // The popup works on positions taken when it opened; they are void if the
 // document changed underneath it (for example a reload from disk).
 const DOCUMENT_CHANGED = 'The document changed while this box was open. Press Esc and try again.';
+
+// Every comment change is one undo step of its own.
+const ownUndoStep = () => isolateHistory.of('full');
 
 let hintTimer;
 function hint(message) {
@@ -33,6 +37,7 @@ export function removeComment(view, comment) {
     changes: { from: comment.from, to: comment.to, insert: text },
     selection: { anchor: comment.from + text.length },
     userEvent: 'delete.comment',
+    annotations: ownUndoStep(),
   });
 }
 
@@ -51,6 +56,7 @@ export function editComment(view, comment) {
       view.dispatch({
         changes: { from: comment.commentFrom, to: comment.commentTo, insert: commentFieldText(tag, body) },
         userEvent: 'input.comment',
+        annotations: ownUndoStep(),
       });
       return null;
     },
@@ -106,6 +112,7 @@ export function commentCommand(view) {
         changes: { from: range.from, to: range.to, insert },
         selection: { anchor: range.from + insert.length },
         userEvent: 'input.comment',
+        annotations: ownUndoStep(),
       });
       return null;
     },

@@ -4,12 +4,14 @@
 import './style.css';
 import { EditorView, basicSetup } from 'codemirror';
 import { keymap } from '@codemirror/view';
+import { isolateHistory } from '@codemirror/commands';
 import { markdown } from '@codemirror/lang-markdown';
 import { StreamLanguage } from '@codemirror/language';
 import { stex } from '@codemirror/legacy-modes/mode/stex';
 import { api, showBanner, clearBanner, showError } from './api.js';
-import { commentExtension, commentField } from './decorations.js';
+import { commentExtension, commentField, setSettings } from './decorations.js';
 import { commentCommands, commentCommand, toggleRaw } from './commands.js';
+import { createPanels } from './panels.js';
 
 const POLL_MS = 1000;
 
@@ -32,17 +34,22 @@ function replaceDocument(view, text) {
     newEnd--;
   }
   if (start === oldEnd && start === newEnd) return;
-  view.dispatch({ changes: { from: start, to: oldEnd, insert: text.slice(start, newEnd) } });
+  view.dispatch({
+    changes: { from: start, to: oldEnd, insert: text.slice(start, newEnd) },
+    // Own undo step: never merged with typing that happened just before.
+    annotations: isolateHistory.of('full'),
+  });
 }
 
 async function start() {
   const filePath = new URLSearchParams(location.search).get('path');
   if (!filePath) throw new Error('No file given. Open files from a terminal with: txted <file>');
 
-  const [{ config }, loaded] = await Promise.all([
+  const [configResponse, loaded] = await Promise.all([
     api('GET', '/api/config'),
     api('GET', '/api/file', { path: filePath }),
   ]);
+  let config = configResponse.config; // replaced when the settings panel saves
 
   // Facts about the file on disk that a save must respect.
   const file = { path: loaded.path, type: loaded.type, eol: loaded.eol, bom: loaded.bom, baseMtimeMs: loaded.mtimeMs, savedDoc: null };
@@ -72,7 +79,9 @@ async function start() {
       file.baseMtimeMs = mtimeMs;
       file.savedDoc = doc;
       clearBanner('conflict');
+      clearBanner('restored');
       showState();
+      panels.refresh('history');
     } catch (error) {
       if (error.status === 409) showConflict();
       else showError(`Save failed, your text is still only in this tab: ${error.message}`);
@@ -95,6 +104,7 @@ async function start() {
     Object.assign(file, { eol: disk.eol, bom: disk.bom, baseMtimeMs: disk.mtimeMs, savedDoc: view.state.doc });
     warnMixedEol(disk);
     showState();
+    panels.refresh('history');
   }
 
   /** Keep the text in the editor; the next save overwrites the disk version. */
@@ -136,6 +146,9 @@ async function start() {
     }
   }
 
+  /** Comment syntax and categories for this file's type, from the current config. */
+  const commentSettings = () => ({ syntax: config.syntax[file.type], categories: config.categories });
+
   function toolbarButton(label, title, run) {
     const element = document.createElement('button');
     element.textContent = label;
@@ -157,15 +170,37 @@ async function start() {
       basicSetup,
       EditorView.lineWrapping,
       languages[file.type](),
-      commentExtension({ syntax: config.syntax[file.type], categories: config.categories }),
+      commentExtension(commentSettings()),
       commentCommands(config.keys),
       EditorView.updateListener.of((update) => {
         if (update.docChanged) showState();
-        rawButton.classList.toggle('active', update.state.field(commentField).raw);
+        const before = update.startState.field(commentField);
+        const after = update.state.field(commentField);
+        rawButton.classList.toggle('active', after.raw);
+        if (after.comments !== before.comments || after.settings !== before.settings) panels.refresh('comments');
       }),
     ],
   });
   file.savedDoc = view.state.doc;
+
+  const panels = createPanels({
+    view,
+    file,
+    getConfig: () => config,
+    setConfig(saved) {
+      config = saved;
+      view.dispatch({ effects: setSettings.of(commentSettings()) });
+    },
+    replaceDocument: (text) => replaceDocument(view, text),
+  });
+  const panelButtons = [
+    ['comments', 'Comments', 'List the comments of this file'],
+    ['history', 'History', 'Earlier versions of this file'],
+    ['settings', 'Settings', 'Comment syntax, categories and colors'],
+  ].map(([name, label, title]) => [name, toolbarButton(label, title, () => {
+    panels.toggle(name);
+    for (const [other, button] of panelButtons) button.classList.toggle('active', panels.current() === other);
+  })]);
 
   showState();
   warnMixedEol(loaded);
@@ -175,7 +210,7 @@ async function start() {
   window.addEventListener('beforeunload', (event) => { if (isDirty()) event.preventDefault(); });
 
   // For debugging from the browser console.
-  window.txted = { view, file, config, save, reload, comments: () => view.state.field(commentField).comments };
+  window.txted = { view, file, save, reload, config: () => config, comments: () => view.state.field(commentField).comments };
 }
 
 window.addEventListener('error', (event) => showError(`Unexpected error: ${event.message}`));
