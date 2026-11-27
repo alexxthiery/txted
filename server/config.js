@@ -26,7 +26,7 @@ const DEFAULT_CONFIG = {
     { tag: '?', color: '#3b82f6' },
     { tag: 'note', color: '#d9a400' },
   ],
-  keys: { comment: 'Mod-k', toggleRaw: 'Mod-Shift-r', removeComment: 'Mod-Shift-k' },
+  keys: { comment: 'Mod-k', toggleRaw: 'Mod-Shift-e', removeComment: 'Mod-Shift-k' },
 };
 
 export function defaultConfig() {

@@ -8,6 +8,8 @@ import { markdown } from '@codemirror/lang-markdown';
 import { StreamLanguage } from '@codemirror/language';
 import { stex } from '@codemirror/legacy-modes/mode/stex';
 import { api, showBanner, clearBanner, showError } from './api.js';
+import { commentExtension, commentField } from './decorations.js';
+import { commentCommands, commentCommand, toggleRaw } from './commands.js';
 
 const POLL_MS = 1000;
 
@@ -134,6 +136,19 @@ async function start() {
     }
   }
 
+  function toolbarButton(label, title, run) {
+    const element = document.createElement('button');
+    element.textContent = label;
+    element.title = title;
+    // mousedown would move the focus out of the editor and drop its selection
+    element.addEventListener('mousedown', (event) => event.preventDefault());
+    element.addEventListener('click', run);
+    document.getElementById('toolbar-buttons').append(element);
+    return element;
+  }
+  toolbarButton('Comment', `Comment on the selection (${config.keys.comment})`, () => commentCommand(view));
+  const rawButton = toolbarButton('Raw', `Show comments exactly as written in the file (${config.keys.toggleRaw})`, () => toggleRaw(view));
+
   const view = new EditorView({
     parent: document.getElementById('editor'),
     doc: loaded.content,
@@ -142,7 +157,12 @@ async function start() {
       basicSetup,
       EditorView.lineWrapping,
       languages[file.type](),
-      EditorView.updateListener.of((update) => { if (update.docChanged) showState(); }),
+      commentExtension({ syntax: config.syntax[file.type], categories: config.categories }),
+      commentCommands(config.keys),
+      EditorView.updateListener.of((update) => {
+        if (update.docChanged) showState();
+        rawButton.classList.toggle('active', update.state.field(commentField).raw);
+      }),
     ],
   });
   file.savedDoc = view.state.doc;
@@ -155,7 +175,7 @@ async function start() {
   window.addEventListener('beforeunload', (event) => { if (isDirty()) event.preventDefault(); });
 
   // For debugging from the browser console.
-  window.txted = { view, file, config, save, reload };
+  window.txted = { view, file, config, save, reload, comments: () => view.state.field(commentField).comments };
 }
 
 window.addEventListener('error', (event) => showError(`Unexpected error: ${event.message}`));

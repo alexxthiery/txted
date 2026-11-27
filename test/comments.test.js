@@ -130,6 +130,8 @@ test('comments that would not parse back are refused with a reason', () => {
     [TEX, 'open { brace', 'fix', 'x', /unbalanced braces/],
     [TEX, 'text', 'fix', 'close } brace', /unbalanced braces/],
     [TEX, 'text', 'fix', '50% sure', /\\% instead of %/],
+    [TEX, 'unbiased under $H_0', 'fix', 'x', /inside \$\.\.\.\$ math/],
+    [TEX, '$a$ and $b', 'fix', 'x', /inside \$\.\.\.\$ math/],
     [MD, '   ', 'fix', 'x', /Select some text/],
     [MD, ' padded ', 'fix', 'x', /start or end with whitespace/],
   ];
@@ -141,6 +143,8 @@ test('comments that would not parse back are refused with a reason', () => {
   assert.equal(commentProblem('a [link] b', 'fix', 'x', MD), null);
   assert.equal(commentProblem('closed {brace}', 'fix', '50\\% sure', TEX), null);
   assert.equal(commentProblem('text', 'fix', '50% sure', MD), null);
+  assert.equal(commentProblem('under $H_0$ costs \\$5', 'fix', 'x', TEX), null);
+  assert.equal(commentProblem('half of $x', 'fix', 'x', MD), null);
 });
 
 test('a malformed syntax is rejected, naming the field', () => {

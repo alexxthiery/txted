@@ -49,6 +49,11 @@ function newestMtime(dir) {
   return Math.max(...fs.readdirSync(dir).map((name) => fs.statSync(path.join(dir, name)).mtimeMs));
 }
 
+function codeChangedSince(isoTime) {
+  const newest = Math.max(...['bin', 'server', 'src'].map((dir) => newestMtime(path.join(ROOT, dir))));
+  return newest > Date.parse(isoTime);
+}
+
 function checkBundle() {
   const bundle = path.join(ROOT, 'dist', 'app.js');
   if (!fs.existsSync(bundle)) {
@@ -81,7 +86,15 @@ async function openFiles(files) {
     readDocument(resolved); // fail here, with a clear message, rather than in the browser
     return resolved;
   });
-  const info = (await runningServer()) ?? (await startDetached());
+  let info = await runningServer();
+  if (info && codeChangedSince(info.startedAt)) {
+    // A long-running server would keep serving the code it started with.
+    console.error('txted: code changed since the server started, restarting it');
+    process.kill(info.pid, 'SIGTERM');
+    while (await runningServer()) await new Promise((resolve) => setTimeout(resolve, 50));
+    info = null;
+  }
+  info ??= await startDetached();
   for (const filePath of paths) {
     const url = `http://127.0.0.1:${info.port}/open?path=${encodeURIComponent(filePath)}&token=${info.token}`;
     if (process.env.TXTED_NO_OPEN) {

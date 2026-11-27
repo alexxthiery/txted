@@ -64,6 +64,7 @@ A comment with no tag, or with a tag that is not configured, is still a valid co
 5. LaTeX (`balanced: true`): braces inside `TEXT` and `COMMENT` must be balanced; `\{` and `\}` do not count.
    So `\cmt{\frac{a}{\sqrt{b}}}{fix: check the sign}` is one comment on the whole fraction.
    `COMMENT` cannot contain a bare `%`; write `\%`.
+   `TEXT` must hold an even number of `$`, so that it does not start in text and end inside math.
 
 ## LaTeX preamble
 
@@ -108,5 +109,5 @@ For a `fix`, that is the corrected text; for a `?` or `note` that needs no chang
   txted accepts and displays such comments; `/rewrite` skips them.
 - `/rewrite` treats every comment as a rewrite instruction, whatever its tag.
 - After `/rewrite` has tagged a block as `{{#abc123 TEXT [[...]]}}`, txted shows `#abc123` as part of the text until the block is cleaned up.
-- In LaTeX, a selection that starts or ends inside math, inside an environment, or inside a `%` line comment can produce a file that does not compile, even though the comment itself is well formed.
+- In LaTeX, a selection that starts or ends inside `\(...\)` or `\[...\]` math, inside an environment, or inside a `%` line comment can produce a file that does not compile, even though the comment itself is well formed.
 - Changing the delimiters in the settings does not convert comments already written in files.

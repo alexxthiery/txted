@@ -133,16 +133,18 @@ export function parseComments(doc, syntax, tags = []) {
   return comments;
 }
 
-function commentField(tag, body) {
-  return tag ? `${tag}: ${body}`.trimEnd() : body;
+/** The comment field as written in the file: "tag: body", or the body alone when untagged. */
+export function commentFieldText(tag, body) {
+  return tag ? `${tag}: ${body.trim()}`.trimEnd() : body.trim();
 }
 
-function hasUnescaped(str, char) {
+function countUnescaped(str, char) {
+  let count = 0;
   for (let i = 0; i < str.length; i++) {
     if (str[i] === '\\') i++;
-    else if (str[i] === char) return true;
+    else if (str[i] === char) count++;
   }
-  return false;
+  return count;
 }
 
 /**
@@ -154,11 +156,17 @@ function hasUnescaped(str, char) {
 export function commentProblem(text, tag, body, syntax) {
   if (text.trim() === '') return 'Select some text to comment on.';
   if (text !== text.trim()) return 'Commented text must not start or end with whitespace.';
-  // In LaTeX a bare % comments out the rest of the line, closing brace included.
-  if (syntax.balanced && hasUnescaped(body, '%')) {
-    return 'Write \\% instead of % in the comment: a bare % would break the LaTeX macro.';
+  if (syntax.balanced) {
+    // In LaTeX a bare % comments out the rest of the line, closing brace included.
+    if (countUnescaped(body, '%') > 0) {
+      return 'Write \\% instead of % in the comment: a bare % would break the LaTeX macro.';
+    }
+    // An odd number of $ means the macro would open in text and close in math, or the reverse.
+    if (countUnescaped(text, '$') % 2 === 1) {
+      return 'The selection starts or ends inside $...$ math. Select the whole formula, or only a part inside it.';
+    }
   }
-  const field = commentField(tag, body.trim());
+  const field = commentFieldText(tag, body);
   const written = syntax.open + text + syntax.mid + field + syntax.close;
   const parsed = parseComments(written, syntax);
   const intact =
@@ -180,5 +188,5 @@ export function commentProblem(text, tag, body, syntax) {
 export function formatComment(text, tag, body, syntax) {
   const problem = commentProblem(text, tag, body, syntax);
   if (problem) throw new Error(problem);
-  return syntax.open + text + syntax.mid + commentField(tag, body.trim()) + syntax.close;
+  return syntax.open + text + syntax.mid + commentFieldText(tag, body) + syntax.close;
 }
