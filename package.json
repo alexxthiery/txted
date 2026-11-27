@@ -10,15 +10,18 @@
   "scripts": {
     "build": "esbuild src/main.js --bundle --format=esm --sourcemap --outfile=dist/app.js",
     "dev": "esbuild src/main.js --bundle --format=esm --sourcemap --outfile=dist/app.js --watch",
-    "test": "node --test"
+    "test": "node --test \"test/*.test.js\""
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
+    "@codemirror/commands": "^6.11.2",
     "@codemirror/lang-markdown": "^6.5.2",
     "@codemirror/language": "^6.13.1",
     "@codemirror/legacy-modes": "^6.5.5",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.2",
     "codemirror": "^6.0.2"
   },
   "devDependencies": {

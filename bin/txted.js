@@ -1,0 +1,167 @@
+#!/usr/bin/env node
+// txted command line: open files in the editor, manage the local server,
+// list the comments of a file. Node built-ins only.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { txtedHome, loadConfig, configFile } from '../server/config.js';
+import { createLogger } from '../server/log.js';
+import { startServer, readServerFile, serverFile, ROOT, VERSION } from '../server/server.js';
+import { readDocument } from '../server/files.js';
+import { parseComments } from '../src/comments.js';
+import { fileType } from '../src/filetypes.js';
+
+const USAGE = `txted ${VERSION} - Markdown/LaTeX editor with inline comments
+
+  txted <file> [<file> ...]   open files in the browser (starts the server if needed)
+  txted comments <file>       print the comments of a file as JSON
+  txted --status              show server state and where config, log and history live
+  txted --stop                stop the server
+  txted --foreground          run the server in this terminal, logging to stdout
+  txted --help
+
+Environment:
+  TXTED_HOME     state directory (default ~/.txted)
+  TXTED_DEBUG=1  log every request
+  TXTED_NO_OPEN=1  print the editor URL instead of opening a browser`;
+
+class UsageError extends Error {}
+
+const home = txtedHome();
+
+/** Info of the running server, or null if none answers. */
+async function runningServer() {
+  const info = readServerFile(home);
+  if (!info) return null;
+  try {
+    const response = await fetch(`http://127.0.0.1:${info.port}/api/health`, { signal: AbortSignal.timeout(1000) });
+    const health = await response.json();
+    // Another program may have taken the port since; trust only our own pid.
+    return health.pid === info.pid ? info : null;
+  } catch {
+    return null; // connection refused or timed out: no server
+  }
+}
+
+function newestMtime(dir) {
+  return Math.max(...fs.readdirSync(dir).map((name) => fs.statSync(path.join(dir, name)).mtimeMs));
+}
+
+function checkBundle() {
+  const bundle = path.join(ROOT, 'dist', 'app.js');
+  if (!fs.existsSync(bundle)) {
+    throw new Error(`browser bundle missing: run "npm install && npm run build" in ${ROOT}`);
+  }
+  if (newestMtime(path.join(ROOT, 'src')) > fs.statSync(bundle).mtimeMs) {
+    console.error(`warning: src/ is newer than dist/app.js; run "npm run build" in ${ROOT}`);
+  }
+}
+
+async function startDetached() {
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '--foreground'], {
+    detached: true,
+    stdio: 'ignore',
+    env: { ...process.env, TXTED_QUIET: '1' },
+  });
+  child.unref();
+  for (let attempt = 0; attempt < 50; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const info = await runningServer();
+    if (info && info.pid === child.pid) return info;
+  }
+  throw new Error(`server did not start within 5 s; see ${path.join(home, 'server.log')}`);
+}
+
+async function openFiles(files) {
+  checkBundle();
+  const paths = files.map((file) => {
+    const resolved = path.resolve(file);
+    readDocument(resolved); // fail here, with a clear message, rather than in the browser
+    return resolved;
+  });
+  const info = (await runningServer()) ?? (await startDetached());
+  for (const filePath of paths) {
+    const url = `http://127.0.0.1:${info.port}/open?path=${encodeURIComponent(filePath)}&token=${info.token}`;
+    if (process.env.TXTED_NO_OPEN) {
+      console.log(url);
+      continue;
+    }
+    const opener = process.platform === 'darwin' ? 'open' : 'xdg-open';
+    spawn(opener, [url], { detached: true, stdio: 'ignore' })
+      .on('error', (error) => { console.error(`txted: cannot run ${opener}: ${error.message}\nOpen this URL yourself: ${url}`); process.exitCode = 1; })
+      .unref();
+  }
+}
+
+async function foreground() {
+  const existing = await runningServer();
+  if (existing) throw new Error(`a server is already running (pid ${existing.pid}, port ${existing.port}); run "txted --stop" first`);
+  const log = createLogger({ home, echo: !process.env.TXTED_QUIET, debug: Boolean(process.env.TXTED_DEBUG) });
+  process.on('uncaughtException', (error) => {
+    log.error('crash', { message: error.message, stack: error.stack });
+    process.exit(1);
+  });
+  const { server, info } = await startServer({ home, log });
+  const stop = (signal) => {
+    log.info('stop', { signal });
+    // Only forget the pid: port and token are kept so open tabs survive a restart.
+    fs.writeFileSync(serverFile(home), JSON.stringify({ ...info, pid: null }, null, 2) + '\n');
+    server.close();
+    process.exit(0);
+  };
+  process.on('SIGTERM', () => stop('SIGTERM'));
+  process.on('SIGINT', () => stop('SIGINT'));
+}
+
+async function status() {
+  const info = await runningServer();
+  console.log(info ? `server:  running, pid ${info.pid}, http://127.0.0.1:${info.port}` : 'server:  not running');
+  console.log(`home:    ${home}`);
+  console.log(`config:  ${configFile(home)}${fs.existsSync(configFile(home)) ? '' : ' (not created yet, defaults in use)'}`);
+  console.log(`log:     ${path.join(home, 'server.log')}`);
+  console.log(`history: ${path.join(home, 'history')}`);
+  console.log(`code:    ${ROOT}`);
+  loadConfig(home); // report an invalid config here too
+}
+
+async function stop() {
+  const info = await runningServer();
+  if (!info) return console.log('no server running');
+  process.kill(info.pid, 'SIGTERM');
+  console.log(`stopped server (pid ${info.pid})`);
+}
+
+function listComments(file) {
+  if (!file) throw new UsageError('usage: txted comments <file>');
+  const filePath = path.resolve(file);
+  const doc = readDocument(filePath);
+  if (doc.isNew) throw new Error(`no such file: ${filePath}`);
+  const config = loadConfig(home);
+  const type = fileType(filePath);
+  const comments = parseComments(doc.content, config.syntax[type], config.categories.map((c) => c.tag));
+  let line = 1;
+  let scanned = 0;
+  const listed = comments.map((c) => {
+    for (; scanned < c.textFrom; scanned++) if (doc.content[scanned] === '\n') line++;
+    return { line, tag: c.tag, text: c.text, comment: c.body };
+  });
+  console.log(JSON.stringify({ file: filePath, type, comments: listed }, null, 2));
+}
+
+async function main(args) {
+  const [first, ...rest] = args;
+  if (!first || first === '--help' || first === '-h') return console.log(USAGE);
+  if (first === '--foreground') return foreground();
+  if (first === '--status') return status();
+  if (first === '--stop') return stop();
+  if (first === 'comments') return listComments(rest[0]);
+  if (first.startsWith('--')) throw new UsageError(`unknown option ${first}\n\n${USAGE}`);
+  return openFiles(args);
+}
+
+main(process.argv.slice(2)).catch((error) => {
+  console.error(`txted: ${error.message}`);
+  process.exit(error instanceof UsageError ? 2 : 1);
+});

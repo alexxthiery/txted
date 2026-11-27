@@ -74,6 +74,29 @@ This definition prints the text and drops the comment:
 \newcommand{\cmt}[2]{#1}
 ```
 
+## Listing the comments of a file
+
+An agent does not need to parse the syntax itself:
+
+```bash
+txted comments paper.tex
+```
+
+prints every comment as JSON, using the delimiters and categories of the current config:
+
+```json
+{
+  "file": "/abs/path/paper.tex",
+  "type": "tex",
+  "comments": [
+    { "line": 4, "tag": "fix", "text": "asymptotically unbiased", "comment": "needs a proof or a citation" }
+  ]
+}
+```
+
+`line` is the 1-based line where the commented text starts.
+`tag` is `null` for an untagged comment.
+
 ## Resolving a comment
 
 To resolve a comment, replace the whole `open TEXT mid COMMENT close` span by the final text, with no delimiters left.
