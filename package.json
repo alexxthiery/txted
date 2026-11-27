@@ -1,0 +1,27 @@
+{
+  "name": "txted",
+  "version": "0.1.0",
+  "description": "Small Markdown/LaTeX editor with inline, agent-readable comments",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "txted": "bin/txted.js"
+  },
+  "scripts": {
+    "build": "esbuild src/main.js --bundle --format=esm --sourcemap --outfile=dist/app.js",
+    "dev": "esbuild src/main.js --bundle --format=esm --sourcemap --outfile=dist/app.js --watch",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@codemirror/lang-markdown": "^6.5.2",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/legacy-modes": "^6.5.5",
+    "codemirror": "^6.0.2"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}
