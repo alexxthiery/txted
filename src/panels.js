@@ -3,9 +3,10 @@
 // shown or when that state changes, so no panel keeps a copy of anything.
 
 import { EditorView } from '@codemirror/view';
-import { commentField, colorOf } from './decorations.js';
-import { removeComment } from './commands.js';
-import { api, showBanner, clearBanner } from './api.js';
+import { commentField } from './decorations.js';
+import { removeCommentFrom } from './commands.js';
+import { api } from './api.js';
+import { showBanner, clearBanner } from './banners.js';
 import { el } from './dom.js';
 import { renderSettings } from './settings.js';
 
@@ -26,17 +27,17 @@ function formatBytes(bytes) {
  * @param {{path: string}} options.file
  * @param {() => object} options.getConfig
  * @param {(config: object) => void} options.setConfig   apply a config saved in the settings panel
- * @param {(text: string) => void} options.replaceDocument
+ * @param {(text: string) => void} options.replaceText  put a version in the editor as an undoable change
  * @returns {{toggle: (name: string) => void, current: () => string|null, refresh: (name: string) => void}}
  */
-export function createPanels({ view, file, getConfig, setConfig, replaceDocument }) {
+export function createPanels({ view, file, getConfig, setConfig, replaceText }) {
   const panel = document.getElementById('panel');
   let open = null;
 
   function renderComments() {
     const { comments, settings } = view.state.field(commentField);
+    panel.style.setProperty('--cmt', settings.color);
     const items = comments.map((comment) => {
-      const color = colorOf(comment.tag, settings.categories);
       const jump = () => {
         // Cursor just before the comment: it stays collapsed and scrolls into view.
         view.dispatch({ selection: { anchor: comment.from }, effects: EditorView.scrollIntoView(comment.from, { y: 'center' }) });
@@ -46,15 +47,12 @@ export function createPanels({ view, file, getConfig, setConfig, replaceDocument
         className: 'panel-remove',
         textContent: '×',
         title: 'Remove this comment (keeps the text)',
-        onclick: (event) => { event.stopPropagation(); removeComment(view, comment); },
+        onclick: (event) => { event.stopPropagation(); removeCommentFrom(view, comment); },
       });
-      const item = el('div', { className: 'panel-item', onclick: jump },
+      return el('div', { className: 'panel-item panel-item-comment', onclick: jump },
         el('div', { className: 'panel-item-head' },
-          el('span', { className: 'panel-tag', textContent: comment.tag ?? 'untagged' }), remove),
-        el('div', { className: 'panel-quote', textContent: shorten(comment.text) }),
+          el('div', { className: 'panel-quote', textContent: shorten(comment.text) }), remove),
         el('div', { className: 'panel-comment', textContent: comment.body }));
-      item.style.setProperty('--cmt', color);
-      return item;
     });
     const empty = el('p', { className: 'panel-note', textContent: `No comments in this file. Select text and press ${getConfig().keys.comment}.` });
     panel.replaceChildren(el('h2', { textContent: `Comments (${comments.length})` }), ...(items.length ? items : [empty]));
@@ -68,7 +66,7 @@ export function createPanels({ view, file, getConfig, setConfig, replaceDocument
       const when = new Date(snapshot.time).toLocaleString();
       const restore = async () => {
         const { content } = await api('GET', '/api/history/item', { path: file.path, id: snapshot.id });
-        replaceDocument(content);
+        replaceText(content);
         showBanner('restored', 'info', `Loaded the version of ${when}. It is not saved yet: save to keep it, undo to go back.`,
           [{ label: 'Dismiss', run: () => clearBanner('restored') }]);
         view.focus();

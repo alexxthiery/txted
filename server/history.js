@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { InvalidInput } from './errors.js';
 
 const ID_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/;
 
@@ -58,8 +59,8 @@ export function listSnapshots(historyDir, filePath) {
 
 export function readSnapshot(historyDir, filePath, id) {
   // The id comes from the browser: accept only our own id shape, never a path.
-  if (typeof id !== 'string' || !ID_PATTERN.test(id)) throw new Error(`invalid snapshot id: ${JSON.stringify(id)}`);
+  if (typeof id !== 'string' || !ID_PATTERN.test(id)) throw new InvalidInput(`invalid snapshot id: ${JSON.stringify(id)}`);
   const file = path.join(folderFor(historyDir, filePath), id);
-  if (!fs.existsSync(file)) throw new Error(`no snapshot ${id} for ${filePath}`);
+  if (!fs.existsSync(file)) throw new InvalidInput(`no snapshot ${id} for ${filePath}`);
   return fs.readFileSync(file, 'utf8');
 }

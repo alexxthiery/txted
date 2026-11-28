@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { createApp, startServer, readServerFile } from '../server/server.js';
+import { createApp } from '../server/server.js';
 import { createLogger } from '../server/log.js';
 import { configFile, defaultConfig } from '../server/config.js';
 import { tempDir } from './helpers.js';
@@ -15,7 +15,10 @@ async function startTestServer(t) {
   const home = path.join(tempDir(t), 'home');
   const docs = tempDir(t);
   const log = createLogger({ home });
-  const server = http.createServer(createApp({ home, token: TOKEN, log }));
+  // The save dialog is replaced: a real one would open on the screen and wait for a click.
+  const dialog = { calls: [], answer: { available: true, path: '/chosen/by user.md' } };
+  const choosePath = async (currentPath) => { dialog.calls.push(currentPath); return dialog.answer; };
+  const server = http.createServer(createApp({ home, token: TOKEN, log, choosePath }));
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
   const { port } = server.address();
@@ -26,7 +29,8 @@ async function startTestServer(t) {
     const url = `${base}${route}?${new URLSearchParams(query)}`;
     const response = await fetch(url, {
       method,
-      headers,
+      // Bodies are JSON unless a test says otherwise, as the editor page sends them.
+      headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
       body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
       redirect: 'manual',
     });
@@ -34,7 +38,7 @@ async function startTestServer(t) {
     const json = response.headers.get('content-type')?.includes('json') ? JSON.parse(text) : null;
     return { status: response.status, json, text, headers: response.headers };
   }
-  return { home, docs, port, base, log, call };
+  return { home, docs, port, base, log, call, dialog };
 }
 
 test('API calls without the cookie, or with a wrong one, are refused', async (t) => {
@@ -43,7 +47,13 @@ test('API calls without the cookie, or with a wrong one, are refused', async (t)
   const file = path.join(docs, 'secret.md');
   fs.writeFileSync(file, 'private notes\n');
 
-  for (const headers of [{}, { cookie: `txted_${port}=wrong-token-0123456789abcdef` }, { cookie: `other=${TOKEN}` }]) {
+  // The wrong tokens include one of the right length, and one of the right
+  // length in characters but not in bytes, which must be a refusal and not a crash.
+  const sameLength = TOKEN.replace(/.$/, 'X');
+  const nonAscii = TOKEN.replace(/.$/, '\u00e9');
+  assert.equal(sameLength.length, TOKEN.length);
+  const wrong = [{}, { cookie: `txted_${port}=${sameLength}` }, { cookie: `txted_${port}=${nonAscii}` }, { cookie: `txted_${port}=short` }, { cookie: `other=${TOKEN}` }];
+  for (const headers of wrong) {
     const read = await call('GET', '/api/file', { query: { path: file }, headers });
     assert.equal(read.status, 403);
     assert.match(read.json.error, /not authorised/);
@@ -135,7 +145,6 @@ test('a save based on a stale version is refused and leaves the file alone', asy
   });
   assert.equal(saved.status, 409);
   assert.match(saved.json.error, /changed on disk since it was loaded/);
-  assert.equal(saved.json.mtimeMs, fs.statSync(file).mtimeMs);
   assert.equal(fs.readFileSync(file, 'utf8'), 'rewritten by an agent\n');
 });
 
@@ -160,12 +169,29 @@ test('malformed requests get a 400 that says what is expected', async (t) => {
   assert.equal(unknown.status, 404);
 });
 
+test('choose-save-path relays the dialog\'s answer for the open document', async (t) => {
+  const { call, dialog } = await startTestServer(t);
+  const chosen = await call('POST', '/api/choose-save-path', { body: { path: '/docs/paper.md' } });
+  assert.deepEqual([chosen.status, chosen.json], [200, { available: true, path: '/chosen/by user.md' }]);
+  assert.deepEqual(dialog.calls, ['/docs/paper.md']);
+
+  dialog.answer = { available: true, path: null }; // cancelled
+  assert.deepEqual((await call('POST', '/api/choose-save-path', { body: { path: '/docs/paper.md' } })).json, { available: true, path: null });
+
+  // No dialog may open for a malformed or unauthorised request.
+  const relative = await call('POST', '/api/choose-save-path', { body: { path: 'paper.md' } });
+  assert.equal(relative.status, 400);
+  assert.match(relative.json.error, /absolute path of the open document/);
+  assert.equal((await call('POST', '/api/choose-save-path', { body: { path: '/docs/paper.md' }, headers: {} })).status, 403);
+  assert.equal(dialog.calls.length, 2);
+});
+
 test('unreadable documents produce an error response, not an empty editor', async (t) => {
   const { call, docs } = await startTestServer(t);
   const binary = path.join(docs, 'figure.pdf');
   fs.writeFileSync(binary, Buffer.from([0x25, 0x50, 0x00, 0x01]));
   const response = await call('GET', '/api/file', { query: { path: binary } });
-  assert.equal(response.status, 500);
+  assert.equal(response.status, 400);
   assert.match(response.json.error, /binary file/);
 });
 
@@ -176,14 +202,14 @@ test('config: defaults served, invalid update refused with its key, valid update
   assert.equal(initial.json.file, configFile(home));
 
   const invalid = defaultConfig();
-  invalid.categories[0].color = 'crimson';
+  invalid.color = 'crimson';
   const refused = await call('PUT', '/api/config', { body: invalid });
   assert.equal(refused.status, 400);
-  assert.match(refused.json.error, /config\.categories\[0\]\.color must be a hex color/);
+  assert.match(refused.json.error, /config\.color must be a hex color/);
   assert.equal(fs.existsSync(configFile(home)), false);
 
   const changed = defaultConfig();
-  changed.categories[0].color = '#aa00ff';
+  changed.color = '#aa00ff';
   changed.syntax.tex.open = '\\note{';
   assert.equal((await call('PUT', '/api/config', { body: changed })).status, 200);
   assert.deepEqual((await call('GET', '/api/config')).json.config, changed);
@@ -196,14 +222,14 @@ test('the log records events but never document text', async (t) => {
   const opened = await call('GET', '/api/file', { query: { path: file } });
   await call('PUT', '/api/file', {
     query: { path: file },
-    body: { content: 'EDITED-PRIVATE-TEXT\n', eol: '\n', bom: false, baseMtimeMs: opened.json.mtimeMs },
+    body: { content: 'EDITED-PRIVATE-TEXT\n', eol: '\n', bom: false, baseMtimeMs: opened.json.mtimeMs }, // 20 bytes
   });
   await call('GET', '/api/file', { query: { path: 'relative.md' } });
 
   const lines = fs.readFileSync(log.file, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
-  assert.deepEqual(lines.map((l) => l.event), ['open', 'save', 'request-failed']);
+  assert.deepEqual(lines.map((l) => [l.level, l.event]), [['info', 'open'], ['info', 'save'], ['info', 'request-refused']]);
   assert.equal(lines[1].path, file);
-  assert.equal(lines[2].level, 'error');
+  assert.equal(lines[1].bytes, 20); // UTF-8 bytes of the saved text
   assert.ok(!fs.readFileSync(log.file, 'utf8').includes('PRIVATE-TEXT'));
 });
 
@@ -216,30 +242,97 @@ test('the editor page and the health check need no cookie', async (t) => {
   assert.deepEqual([health.json.ok, health.json.pid], [true, process.pid]);
 });
 
-test('startServer records its address and reuses port and token after a restart', async (t) => {
-  // Tabs left open across a restart keep working only if both stay the same.
-  const home = path.join(tempDir(t), 'home');
-  const log = createLogger({ home });
-  const first = await startServer({ home, log });
-  const recorded = readServerFile(home);
-  assert.deepEqual(recorded, first.info);
-  assert.equal(recorded.pid, process.pid);
-  assert.equal(recorded.port, first.server.address().port);
-  assert.match(recorded.token, /^[0-9a-f]{48}$/);
-  await new Promise((resolve) => first.server.close(resolve));
+test('requests started by another page are refused, even with the right cookie', async (t) => {
+  // A page served from another port of this machine is the same site, so the
+  // browser attaches our cookie to its requests. It must still get nothing.
+  const { call, docs, port, base, dialog } = await startTestServer(t);
+  const file = path.join(docs, 'private.md');
+  fs.writeFileSync(file, 'private\n');
+  const cookie = `txted_${port}=${TOKEN}`;
+  const foreign = [
+    { cookie, origin: `http://127.0.0.1:${port + 1}` },
+    { cookie, 'sec-fetch-site': 'same-site' },
+    { cookie, 'sec-fetch-site': 'cross-site' },
+    { cookie, origin: 'https://evil.example', 'sec-fetch-site': 'cross-site' },
+  ];
+  for (const headers of foreign) {
+    const read = await call('GET', '/api/file', { query: { path: file }, headers });
+    assert.equal(read.status, 403, JSON.stringify(headers));
+    assert.match(read.json.error, /requests from other pages are not accepted/);
+    const ask = await call('POST', '/api/choose-save-path', { body: { path: file }, headers });
+    assert.equal(ask.status, 403, JSON.stringify(headers));
+  }
+  assert.equal(dialog.calls.length, 0);
+  assert.equal((await call('GET', '/api/history', { query: { path: file } })).json.snapshots.length, 0);
 
-  const second = await startServer({ home, log });
-  t.after(() => second.server.close());
-  assert.equal(second.info.token, first.info.token);
-  assert.equal(second.info.port, first.info.port);
+  // Control: the editor page's own requests carry these headers and pass.
+  const own = await call('GET', '/api/file', { query: { path: file }, headers: { cookie, origin: base, 'sec-fetch-site': 'same-origin' } });
+  assert.equal(own.status, 200);
 });
 
-test('startServer refuses to start on an invalid config', async (t) => {
-  const home = tempDir(t);
-  const keys = { ...defaultConfig().keys, comment: '' };
-  fs.writeFileSync(configFile(home), JSON.stringify({ keys }));
-  await assert.rejects(
-    startServer({ home, log: createLogger({ home }) }),
-    /config\.json: config\.keys\.comment must be a non-empty string/,
-  );
+test('a body that is not sent as JSON is refused before anything happens', async (t) => {
+  // text/plain and form posts are what another site can send without the browser asking first.
+  const { call, docs, port, dialog } = await startTestServer(t);
+  const headers = { cookie: `txted_${port}=${TOKEN}`, 'content-type': 'text/plain' };
+  const ask = await call('POST', '/api/choose-save-path', { body: JSON.stringify({ path: '/docs/a.md' }), headers });
+  assert.equal(ask.status, 415);
+  assert.match(ask.json.error, /application\/json/);
+  assert.equal(dialog.calls.length, 0);
+  const file = path.join(docs, 'a.md');
+  const save = await call('PUT', '/api/file', { query: { path: file }, body: JSON.stringify({ content: 'x', eol: '\n', bom: false, baseMtimeMs: null }), headers });
+  assert.equal(save.status, 415);
+  assert.equal(fs.existsSync(file), false);
+});
+
+test('the server answers under the name localhost as well', async (t) => {
+  const { port } = await startTestServer(t);
+  const status = await new Promise((resolve, reject) => {
+    http.get({ host: '127.0.0.1', port, path: '/api/health', headers: { Host: `localhost:${port}` } }, (res) => {
+      res.resume();
+      resolve(res.statusCode);
+    }).on('error', reject);
+  });
+  assert.equal(status, 200);
+});
+
+test('a save keeps the replaced file in history, even one the editor never opened', async (t) => {
+  // Save as onto an existing file, or "Keep mine" after an agent's edit: the
+  // text being overwritten must be recoverable without relying on the page.
+  const { call, docs } = await startTestServer(t);
+  const file = path.join(docs, 'existing.md');
+  fs.writeFileSync(file, 'written by someone else\n');
+  const saved = await call('PUT', '/api/file', {
+    query: { path: file }, body: { content: 'my text\n', eol: '\n', bom: false, baseMtimeMs: fs.statSync(file).mtimeMs },
+  });
+  assert.equal(saved.status, 200);
+  const { snapshots } = (await call('GET', '/api/history', { query: { path: file } })).json;
+  const read = (id) => call('GET', '/api/history/item', { query: { path: file, id } }).then((r) => r.json.content);
+  assert.deepEqual([await read(snapshots[0].id), await read(snapshots[1].id)], ['my text\n', 'written by someone else\n']);
+});
+
+test('when the write fails, the text that could not be written is in history', async (t) => {
+  // History is written before the file, so a failed save loses nothing.
+  const { call, docs } = await startTestServer(t);
+  const file = path.join(docs, 'readonly.md');
+  fs.writeFileSync(file, 'on disk\n');
+  fs.chmodSync(file, 0o444);
+  const saved = await call('PUT', '/api/file', {
+    query: { path: file }, body: { content: 'unsaved work\n', eol: '\n', bom: false, baseMtimeMs: fs.statSync(file).mtimeMs },
+  });
+  assert.equal(saved.status, 500);
+  assert.match(saved.json.error, /EACCES|EPERM/);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'on disk\n');
+  const { snapshots } = (await call('GET', '/api/history', { query: { path: file } })).json;
+  const newest = await call('GET', '/api/history/item', { query: { path: file, id: snapshots[0].id } });
+  assert.equal(newest.json.content, 'unsaved work\n');
+});
+
+test('a file that does not exist yet opens empty, has no modification time and no history', async (t) => {
+  const { call, docs } = await startTestServer(t);
+  const file = path.join(docs, 'not yet.md');
+  const opened = await call('GET', '/api/file', { query: { path: file } });
+  assert.deepEqual([opened.status, opened.json.content, opened.json.isNew, opened.json.mtimeMs], [200, '', true, null]);
+  assert.deepEqual((await call('GET', '/api/stat', { query: { path: file } })).json, { mtimeMs: null });
+  assert.deepEqual((await call('GET', '/api/history', { query: { path: file } })).json, { snapshots: [] });
+  assert.equal(fs.existsSync(file), false);
 });

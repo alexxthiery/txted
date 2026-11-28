@@ -83,7 +83,7 @@ button.active { background: var(--text); color: #fff; border-color: var(--text);
 /* Translucent on purpose: the selection is drawn behind the text and must show through. */
 #editor .cm-activeLine, #editor .cm-activeLineGutter { background: rgba(120, 100, 60, 0.07); }
 
-/* Comments in the text. --cmt is the category color, set per comment. */
+/* Comments in the text. --cmt is the comment color from the settings, set on the editor. */
 
 .cm-cmt-text {
   background: color-mix(in srgb, var(--cmt) 20%, transparent);
@@ -104,7 +104,6 @@ button.active { background: var(--text); color: #fff; border-color: var(--text);
   box-decoration-break: clone;
 }
 .cm-cmt-chip:hover { background: color-mix(in srgb, var(--cmt) 26%, #fff); }
-.cm-cmt-chip b { margin-right: 5px; text-transform: uppercase; font-size: 0.82em; letter-spacing: 0.04em; }
 .cm-cmt-delim { color: #b3b0a8; }
 .cm-cmt-body { color: color-mix(in srgb, var(--cmt) 70%, #000); font-style: italic; }
 /* Markdown reads "[[...]]" as a link; keep its styling out of comments. */
@@ -122,13 +121,6 @@ button.active { background: var(--text); color: #fff; border-color: var(--text);
   border-radius: 8px;
   box-shadow: 0 8px 28px rgba(30, 30, 40, 0.16);
 }
-.popup-categories { display: flex; gap: 6px; margin-bottom: 8px; }
-.popup-categories button {
-  border-radius: 9px;
-  border-color: color-mix(in srgb, var(--cmt) 45%, transparent);
-  color: color-mix(in srgb, var(--cmt) 65%, #000);
-}
-.popup-categories button.active { background: var(--cmt); border-color: var(--cmt); color: #fff; }
 .popup textarea {
   display: block;
   width: 100%;
@@ -142,7 +134,10 @@ button.active { background: var(--text); color: #fff; border-color: var(--text);
 .popup textarea:focus { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); border-color: var(--accent); }
 .popup-problem { color: var(--error); font-size: 12px; margin-top: 6px; }
 .popup-problem:empty { display: none; }
-.popup-footer { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; color: var(--muted); font-size: 11px; }
+.popup-buttons { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
+.popup-remove { margin-right: auto; color: var(--error); }
+.popup-confirm { background: var(--text); border-color: var(--text); color: #fff; }
+.popup button:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px; }
 
 /* Side panel: comments, history, settings */
 
@@ -162,13 +157,12 @@ button.active { background: var(--text); color: #fff; border-color: var(--text);
   padding: 7px 9px;
   background: #fff;
   border: 1px solid var(--border);
-  border-left: 3px solid var(--cmt, var(--border));
   border-radius: 5px;
   cursor: pointer;
 }
-.panel-item:hover { border-color: var(--muted); border-left-color: var(--cmt, var(--muted)); }
-.panel-item-head { display: flex; justify-content: space-between; align-items: center; }
-.panel-tag { color: color-mix(in srgb, var(--cmt) 65%, #000); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+.panel-item:hover { border-color: var(--muted); }
+.panel-item-comment, .panel-item-comment:hover { border-left: 3px solid var(--cmt); }
+.panel-item-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; }
 .panel-remove { padding: 0 6px; border: none; background: none; color: var(--muted); font-size: 15px; line-height: 1; }
 .panel-remove:hover { color: var(--error); }
 .panel-quote { margin: 3px 0; font-family: var(--editor-font); font-size: 12px; overflow-wrap: anywhere; }
@@ -181,8 +175,8 @@ button.active { background: var(--text); color: #fff; border-color: var(--text);
 .settings-row { display: block; margin-bottom: 6px; }
 .settings-row span { display: block; margin-bottom: 2px; color: var(--muted); font-size: 12px; }
 .settings-check { display: flex; align-items: center; gap: 6px; font-size: 12px; }
-.settings-category { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
-.settings-category input[type="color"] { flex: none; width: 30px; height: 24px; padding: 0; border: 1px solid var(--border); border-radius: 4px; background: none; }
+.settings-color { display: flex; align-items: center; gap: 8px; }
+.settings-color input[type="color"] { flex: none; width: 30px; height: 24px; padding: 0; border: 1px solid var(--border); border-radius: 4px; background: none; }
 .settings-save { background: var(--text); border-color: var(--text); color: #fff; }
 .settings-status { min-height: 1.4em; margin: 8px 0; font-size: 12px; color: var(--muted); }
 .settings-status.error { color: var(--error); }

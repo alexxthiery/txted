@@ -11,42 +11,30 @@ import { StateField, StateEffect, Facet, RangeSetBuilder } from '@codemirror/sta
 import { Decoration, EditorView, WidgetType } from '@codemirror/view';
 import { parseComments } from './comments.js';
 
-/** @typedef {{syntax: import('./comments.js').Syntax, categories: {tag: string, color: string}[]}} Settings */
+/** @typedef {{syntax: import('./comments.js').Syntax, color: string}} Settings */
 
-export const UNTAGGED_COLOR = '#8a8f98';
-
-/** Replace the comment settings (delimiters, categories) of an editor. */
+/** Replace the comment settings (delimiters, color) of an editor. */
 export const setSettings = StateEffect.define();
 /** Turn raw mode on or off. */
 export const setRaw = StateEffect.define();
 /** Callbacks `(view, comment) => void` run when a chip is clicked. */
 export const chipClick = Facet.define();
 
-export function colorOf(tag, categories) {
-  return categories.find((category) => category.tag === tag)?.color ?? UNTAGGED_COLOR;
-}
-
 class Chip extends WidgetType {
-  constructor(tag, body, color) {
+  constructor(body) {
     super();
-    Object.assign(this, { tag, body, color });
+    this.body = body;
   }
 
   eq(other) {
-    return other.tag === this.tag && other.body === this.body && other.color === this.color;
+    return other.body === this.body;
   }
 
   toDOM(view) {
     const chip = document.createElement('span');
     chip.className = 'cm-cmt-chip';
-    chip.style.setProperty('--cmt', this.color);
     chip.title = 'Click to edit this comment';
-    if (this.tag) {
-      const tag = document.createElement('b');
-      tag.textContent = this.tag;
-      chip.append(tag);
-    }
-    chip.append(this.body);
+    chip.textContent = this.body;
     chip.addEventListener('mousedown', (event) => {
       event.preventDefault(); // keep the editor selection where it is
       // The chip replaces the range that starts where the commented text ends.
@@ -63,8 +51,10 @@ class Chip extends WidgetType {
   }
 }
 
-const delimiterMark = Decoration.mark({ class: 'cm-cmt-delim' });
 const hidden = Decoration.replace({});
+const delimiterMark = Decoration.mark({ class: 'cm-cmt-delim' });
+const textMark = Decoration.mark({ class: 'cm-cmt-text' });
+const bodyMark = Decoration.mark({ class: 'cm-cmt-body' });
 
 /** Shown raw: cursor strictly inside, or a selection overlapping the comment. */
 function isRevealed(comment, selection) {
@@ -74,29 +64,23 @@ function isRevealed(comment, selection) {
       : range.from < comment.to && range.to > comment.from);
 }
 
-function decorate(state, { settings, raw, comments }) {
+function decorate(state, { raw, comments }) {
   const builder = new RangeSetBuilder();
   const add = (from, to, decoration) => { if (from < to) builder.add(from, to, decoration); };
   for (const c of comments) {
-    const color = colorOf(c.tag, settings.categories);
-    const colored = (name) => Decoration.mark({ class: name, attributes: { style: `--cmt: ${color}` } });
     if (raw || isRevealed(c, state.selection)) {
       add(c.from, c.textFrom, delimiterMark);
-      add(c.textFrom, c.textTo, colored('cm-cmt-text'));
+      add(c.textFrom, c.textTo, textMark);
       add(c.textTo, c.commentFrom, delimiterMark);
-      add(c.commentFrom, c.commentTo, colored('cm-cmt-body'));
+      add(c.commentFrom, c.commentTo, bodyMark);
       add(c.commentTo, c.to, delimiterMark);
     } else {
       add(c.from, c.textFrom, hidden);
-      add(c.textFrom, c.textTo, colored('cm-cmt-text'));
-      builder.add(c.textTo, c.to, Decoration.replace({ widget: new Chip(c.tag, c.body, color) }));
+      add(c.textFrom, c.textTo, textMark);
+      builder.add(c.textTo, c.to, Decoration.replace({ widget: new Chip(c.body) }));
     }
   }
   return builder.finish();
-}
-
-function parse(state, settings) {
-  return parseComments(state.doc.toString(), settings.syntax, settings.categories.map((c) => c.tag));
 }
 
 /** Parsed comments and their decorations: {settings, raw, comments, decorations}. */
@@ -112,17 +96,21 @@ export const commentField = StateField.define({
     }
     const reparse = transaction.docChanged || settings !== value.settings;
     if (!reparse && raw === value.raw && !transaction.selection) return value;
-    if (reparse) comments = parse(transaction.state, settings);
+    if (reparse) comments = parseComments(transaction.state.doc.toString(), settings.syntax);
     const next = { settings, raw, comments };
     return { ...next, decorations: decorate(transaction.state, next) };
   },
-  provide: (field) => EditorView.decorations.from(field, (value) => value.decorations),
+  provide: (field) => [
+    EditorView.decorations.from(field, (value) => value.decorations),
+    // The comment color reaches the stylesheet as the CSS variable --cmt.
+    EditorView.editorAttributes.from(field, (value) => ({ style: `--cmt: ${value.settings.color}` })),
+  ],
 });
 
 /** Editor extension that draws comments. @param {Settings} settings */
 export function commentExtension(settings) {
   return commentField.init((state) => {
-    const value = { settings, raw: false, comments: parse(state, settings) };
+    const value = { settings, raw: false, comments: parseComments(state.doc.toString(), settings.syntax) };
     return { ...value, decorations: decorate(state, value) };
   });
 }

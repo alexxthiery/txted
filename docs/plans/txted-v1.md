@@ -1,5 +1,9 @@
 # txted v1: small Markdown/LaTeX editor with agent-readable comments
 
+> Status: implemented. This is the plan as approved, kept as a record and not updated.
+> Later decisions changed parts of it (comment categories were removed, Save as was added, modules were split).
+> For the current state read `docs/dev/CODEMAP.md` and `docs/dev/AGENT_NOTES.md`.
+
 ## Context
 
 Goal: a small, fast, hackable editor for Markdown and LaTeX source (no rendering yet).

@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  decodeText, encodeText, readDocument, writeDocument, assertUnchanged, mtimeOf, ConflictError,
+  decodeText, encodeText, readDocument, writeDocument, assertUnchanged, mtimeOf, MAX_BYTES,
 } from '../server/files.js';
+import { ConflictError, InvalidInput } from '../server/errors.js';
 import { tempDir } from './helpers.js';
 
 test('line endings and BOM survive a decode/encode round trip', () => {
@@ -24,6 +25,15 @@ test('mixed line endings are reported, since they cannot be preserved', () => {
   assert.equal(decoded.mixedEol, true);
   assert.equal(decoded.eol, '\n');
   assert.equal(decoded.content, 'a\nb\nc\n');
+});
+
+test('lone carriage returns count as line endings that will be converted', () => {
+  // The editor treats a lone CR as a line break and writes LF; without the
+  // warning a save would silently rewrite every one of them.
+  assert.deepEqual(decodeText('a\rb\nc\n'), { content: 'a\nb\nc\n', eol: '\n', bom: false, mixedEol: true });
+  assert.deepEqual(decodeText('a\rb\r'), { content: 'a\nb\n', eol: '\n', bom: false, mixedEol: true });
+  assert.equal(decodeText('a\r\nb\rc\r\n').mixedEol, true);
+  assert.equal(decodeText('no line break').mixedEol, false);
 });
 
 test('readDocument returns editor text plus disk facts', (t) => {
@@ -56,6 +66,12 @@ test('readDocument refuses what it cannot edit safely, saying why', (t) => {
   assert.throws(() => readDocument(dir), /not a regular file/);
   assert.throws(() => readDocument('relative/doc.md'), /path must be absolute/);
   assert.throws(() => readDocument(path.join(dir, 'missing-folder', 'doc.md')), /folder does not exist/);
+  const huge = path.join(dir, 'huge.md');
+  fs.writeFileSync(huge, 'x');
+  fs.truncateSync(huge, MAX_BYTES + 1); // sparse: no real data is written
+  assert.throws(() => readDocument(huge), /file too large \(20971521 bytes, limit 20971520\)/);
+  // All of these are refusals of the input, not failures of the server.
+  assert.throws(() => readDocument(binary), InvalidInput);
 });
 
 test('assertUnchanged detects edits, deletion and creation behind the editor\'s back', (t) => {
@@ -73,7 +89,6 @@ test('assertUnchanged detects edits, deletion and creation behind the editor\'s 
   assert.throws(() => assertUnchanged(file, loaded), (error) => {
     assert.ok(error instanceof ConflictError);
     assert.match(error.message, /changed on disk since it was loaded/);
-    assert.equal(error.mtimeMs, mtimeOf(file));
     return true;
   });
 

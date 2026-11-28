@@ -6,18 +6,18 @@ It runs as a tab in your browser, served by a small local program.
 Nothing leaves your machine.
 
 ```markdown
-The estimator is {{ asymptotically unbiased [[fix: needs a proof or a citation]] }} under the null.
+The estimator is {{ asymptotically unbiased [[needs a proof or a citation]] }} under the null.
 ```
 
 ```latex
-The estimator is \cmt{asymptotically unbiased}{fix: needs a proof or a citation} under $H_0$.
+The estimator is \cmt{asymptotically unbiased}{needs a proof or a citation} under $H_0$.
 ```
 
-In the editor the delimiters are hidden: the text is highlighted and the comment shows as a colored chip after it.
+In the editor the delimiters are hidden: the text is highlighted and the comment shows as a chip after it.
 
 ## Install
 
-Requires Node 20 or later.
+Requires Node 22 or later.
 
 ```bash
 cd txteditor
@@ -47,18 +47,20 @@ A file that does not exist yet is created on the first save.
 
 | Action | How |
 |---|---|
-| Comment on the selection | `Cmd-K`, or the Comment button |
+| Comment on the selection | `Cmd-K`, right-click on the selection, or the Comment button |
 | Comment on the word under the cursor | `Cmd-K` with nothing selected |
-| Pick the category | `Tab` / `Shift-Tab` in the comment box |
-| Confirm, new line, cancel | `Enter`, `Shift-Enter`, `Esc` |
-| Edit a comment | click its chip, or `Cmd-K` with the cursor inside it |
-| Remove a comment, keep the text | `Cmd-Shift-K` with the cursor inside it, or the box's Remove button |
+| Add the comment, or cancel | `Enter` or the Add button; `Esc` or the Cancel button |
+| New line inside a comment | `Shift-Enter` |
+| Edit a comment | click its chip, or `Cmd-K` with the cursor in or right next to it |
+| Remove a comment, keep the text | `Cmd-Shift-K` with the cursor in or right next to it, or the box's Remove button |
 | Show the exact file text | `Cmd-Shift-E`, or the Raw button |
-| Save | `Cmd-S` |
+| Save | `Cmd-S`, or the Save button |
+| Save as another file | `Cmd-Shift-S`, or the Save as button |
 | Undo, redo | `Cmd-Z`, `Cmd-Shift-Z` |
 | Find and replace | `Cmd-F` |
 
-On Linux and Windows use `Ctrl` instead of `Cmd`.
+On Linux use `Ctrl` instead of `Cmd`.
+Windows is not supported.
 Each comment action is one undo step.
 Moving the cursor into a comment shows it raw, so you always see the characters you edit.
 
@@ -66,15 +68,12 @@ The toolbar opens three side panels:
 
 - **Comments**: every comment in the file; click to jump, `x` to remove.
 - **History**: earlier versions of the file; click one to load it as an unsaved change.
-- **Settings**: comment delimiters per file type, categories and their colors.
+- **Settings**: comment delimiters per file type and the comment color.
 
 ## Comments and agents
 
 Comments are plain text in the file, so any tool can read them.
 The full format, with its rules and limits, is in [docs/comment-format.md](docs/comment-format.md).
-
-Each comment starts with a category tag: `fix` (change this), `?` (answer this), `note` (keep in mind).
-Categories and colors are yours to change in Settings.
 
 Two ways to hand comments to an agent:
 
@@ -85,7 +84,7 @@ Two ways to hand comments to an agent:
    txted comments paper.tex
    ```
 
-   prints each comment as JSON with its line, tag, commented text and comment.
+   prints each comment as JSON with its line, commented text and comment.
 
 For LaTeX, add this line to the preamble so the file compiles with comments in place (it prints the text and drops the comment):
 
@@ -95,7 +94,11 @@ For LaTeX, add this line to the preamble so the file compiles with comments in p
 
 ## Saving and versions
 
+- Nothing is written until you save: edits and comments stay in the tab, and the toolbar shows "Modified".
 - `Cmd-S` writes the file in place, keeping its line endings.
+- Save as opens the system save dialog on macOS, where you browse to a folder and name the file; the text is written there and the tab continues in the new file.
+  The original file keeps what it had on disk; an existing target is replaced only after you confirm, and its old content goes to the history.
+  On other systems, or when the server was started with `TXTED_NO_DIALOG=1`, Save as asks for a file name (same folder) or a full path in a text prompt.
 - Every saved state, and every state found on disk when a file is opened or reloaded, is copied to `~/.txted/history/` before anything is overwritten.
   Nothing there is deleted automatically.
 - When another program changes the file (an agent, git, another editor), the tab reloads it if you have no unsaved edits; undo brings your previous text back.
@@ -104,7 +107,7 @@ For LaTeX, add this line to the preamble so the file compiles with comments in p
 
 ## Settings
 
-The Settings panel covers delimiters, categories and colors.
+The Settings panel covers the delimiters and the comment color.
 Everything is stored in `~/.txted/config.json`, which you can also edit by hand; shortcuts are set there under `keys`.
 An invalid config is never ignored: txted refuses to start and names the setting to fix.
 Changing delimiters does not convert comments already written in your files.
@@ -114,13 +117,15 @@ Changing delimiters does not convert comments already written in your files.
 | Symptom | What to do |
 |---|---|
 | Something looks wrong | `txted --status` shows whether the server runs and where config, log and history are |
-| Need to see what the server does | `txted --stop`, then `txted --foreground` to run it in the terminal; add `TXTED_DEBUG=1` to log every request |
+| Need to see what the server does | `txted --stop`, then `txted --foreground` to run it in the terminal; start it with `TXTED_DEBUG=1` to log every request |
+| "another txted server is starting or running" but none is | delete `~/.txted/server.lock` |
 | Red banner "cannot reach the txted server" | Run `txted <file>` again; the open tab reconnects and unsaved text is kept |
 | A comment is not highlighted | `txted comments <file>` shows what the parser finds; compare with `docs/comment-format.md` |
 | Error "browser bundle missing" | `npm install && npm run build` in the project folder |
 | Config error at start | Fix the named setting in `~/.txted/config.json`, or move the file away to return to defaults |
 
 The log is `~/.txted/server.log`, one JSON object per line; it records events and paths, never file contents.
+The folder `~/.txted/` is readable by you only, since the history holds copies of your documents.
 In the browser console, `window.txted` gives access to the editor (`view`), the parsed comments (`comments()`) and the config (`config()`).
 Set `TXTED_HOME` to use a different state folder, for experiments or tests.
 
@@ -129,6 +134,7 @@ Set `TXTED_HOME` to use a different state folder, for experiments or tests.
 ```bash
 npm run dev    # rebuild the bundle on every change
 npm test       # unit tests (Node's test runner, no extra dependency)
+npm run check  # build, then test
 ```
 
 The code map is in [docs/dev/CODEMAP.md](docs/dev/CODEMAP.md); conventions for contributors and coding agents are in [AGENTS.md](AGENTS.md).

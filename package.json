@@ -10,10 +10,11 @@
   "scripts": {
     "build": "esbuild src/main.js --bundle --format=esm --sourcemap --outfile=dist/app.js",
     "dev": "esbuild src/main.js --bundle --format=esm --sourcemap --outfile=dist/app.js --watch",
-    "test": "node --test \"test/*.test.js\""
+    "test": "node --test \"test/*.test.js\"",
+    "check": "npm run build && npm test"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",

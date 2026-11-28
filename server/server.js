@@ -1,17 +1,17 @@
-// HTTP server: static page, JSON API, access control.
+// HTTP request handler: static page, JSON API, access control.
 // Uses Node built-ins only. Document, config and history logic live in their
 // own modules; this file only routes requests and turns errors into responses.
+// Listening on a port is start.js.
 
-import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { loadConfig, saveConfig, configFile } from './config.js';
 import { snapshot, listSnapshots, readSnapshot } from './history.js';
-import {
-  readDocument, writeDocument, assertUnchanged, mtimeOf, decodeText, encodeText, ConflictError,
-} from './files.js';
+import { readDocument, writeDocument, assertUnchanged, mtimeOf, decodeText, encodeText } from './files.js';
+import { InvalidInput, ConflictError } from './errors.js';
+import { chooseSavePath } from './picker.js';
 import { fileType } from '../src/filetypes.js';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -26,12 +26,19 @@ const STATIC_FILES = {
 };
 const MAX_BODY_BYTES = 50 * 1024 * 1024;
 
+/** A refusal with its own HTTP status. */
 class HttpError extends Error {
-  constructor(status, message, extra = {}) {
+  constructor(status, message) {
     super(message);
     this.status = status;
-    this.extra = extra;
   }
+}
+
+function statusOf(error) {
+  if (error instanceof HttpError) return error.status;
+  if (error instanceof InvalidInput) return 400;
+  if (error instanceof ConflictError) return 409;
+  return 500;
 }
 
 function sendJson(res, status, data) {
@@ -47,6 +54,10 @@ function sendStatic(res, [relative, contentType]) {
 }
 
 async function readJsonBody(req) {
+  // A page on another site can post text/plain or form data without asking; JSON it cannot.
+  if (!String(req.headers['content-type']).startsWith('application/json')) {
+    throw new HttpError(415, 'request body must be sent as application/json');
+  }
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
@@ -57,14 +68,13 @@ async function readJsonBody(req) {
   try {
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
   } catch (error) {
-    throw new HttpError(400, `request body is not valid JSON: ${error.message}`);
+    throw new InvalidInput(`request body is not valid JSON: ${error.message}`);
   }
 }
 
-function sameToken(given, expected) {
-  if (typeof given !== 'string' || given.length !== expected.length) return false;
-  return crypto.timingSafeEqual(Buffer.from(given), Buffer.from(expected));
-}
+// Digests have equal length whatever was sent, as timingSafeEqual requires.
+const digest = (value) => crypto.createHash('sha256').update(String(value)).digest();
+const sameToken = (given, expected) => crypto.timingSafeEqual(digest(given), digest(expected));
 
 function cookieValue(req, name) {
   for (const part of (req.headers.cookie || '').split(';')) {
@@ -74,9 +84,23 @@ function cookieValue(req, name) {
   return undefined;
 }
 
+// Requests must come from the editor page itself or from a non-browser client
+// (the CLI). Refused: a foreign Host header (a site that resolves its own name
+// to 127.0.0.1), and any request a browser marks as started by another origin.
+// A page served from another port of this machine is the same "site", so the
+// browser would attach our cookie to its requests; the origin check stops it.
+function checkCaller(req, port) {
+  const { host, origin } = req.headers;
+  if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) throw new HttpError(403, 'unexpected Host header');
+  const site = req.headers['sec-fetch-site'];
+  if ((site && site !== 'same-origin' && site !== 'none') || (origin && origin !== `http://${host}`)) {
+    throw new HttpError(403, 'requests from other pages are not accepted');
+  }
+}
+
 function documentPath(url) {
   const filePath = url.searchParams.get('path');
-  if (!filePath || !path.isAbsolute(filePath)) throw new HttpError(400, 'query parameter "path" must be an absolute file path');
+  if (!filePath || !path.isAbsolute(filePath)) throw new InvalidInput('query parameter "path" must be an absolute file path');
   return path.normalize(filePath);
 }
 
@@ -86,7 +110,7 @@ function checkSaveBody(body) {
     (body.eol === '\n' || body.eol === '\r\n') &&
     typeof body.bom === 'boolean' &&
     (body.baseMtimeMs === null || typeof body.baseMtimeMs === 'number');
-  if (!ok) throw new HttpError(400, 'save request must be {content: string, eol: "\\n"|"\\r\\n", bom: boolean, baseMtimeMs: number|null}');
+  if (!ok) throw new InvalidInput('save request must be {content: string, eol: "\\n"|"\\r\\n", bom: boolean, baseMtimeMs: number|null}');
 }
 
 /**
@@ -95,8 +119,9 @@ function checkSaveBody(body) {
  * @param {string} options.home   state directory (config, history)
  * @param {string} options.token  secret that authorises a browser
  * @param {object} options.log    logger from createLogger
+ * @param {Function} [options.choosePath]  save dialog, replaceable in tests
  */
-export function createApp({ home, token, log }) {
+export function createApp({ home, token, log, choosePath = chooseSavePath }) {
   const historyDir = path.join(home, 'history');
 
   const api = {
@@ -105,7 +130,7 @@ export function createApp({ home, token, log }) {
       const { diskText, ...doc } = readDocument(filePath);
       // Keep what is on disk before the user (or an agent) changes it further.
       const snapshotId = doc.isNew ? null : snapshot(historyDir, filePath, diskText);
-      log.info('open', { path: filePath, bytes: diskText.length, snapshot: snapshotId });
+      log.info('open', { path: filePath, bytes: Buffer.byteLength(diskText), snapshot: snapshotId });
       return { path: filePath, type: fileType(filePath), ...doc };
     },
     'GET /api/stat': (url) => ({ mtimeMs: mtimeOf(documentPath(url)) }),
@@ -115,21 +140,28 @@ export function createApp({ home, token, log }) {
       checkSaveBody(body);
       assertUnchanged(filePath, body.baseMtimeMs);
       const diskText = encodeText(body.content, body.eol, body.bom);
-      // The new text is stored in history before the file is overwritten,
-      // so a failed write cannot lose it.
+      // History first, so that neither text can be lost by this write: what
+      // the file holds now (a version the editor never loaded, or a file being
+      // replaced by Save as), then the new text.
+      const existing = readDocument(filePath);
+      if (!existing.isNew) snapshot(historyDir, filePath, existing.diskText);
       const snapshotId = snapshot(historyDir, filePath, diskText);
       const mtimeMs = writeDocument(filePath, diskText);
-      log.info('save', { path: filePath, bytes: diskText.length, snapshot: snapshotId });
+      log.info('save', { path: filePath, bytes: Buffer.byteLength(diskText), snapshot: snapshotId });
       return { mtimeMs };
+    },
+    // Opens the system save dialog and waits for the user's choice.
+    'POST /api/choose-save-path': async (url, req) => {
+      const body = await readJsonBody(req);
+      if (typeof body?.path !== 'string' || !path.isAbsolute(body.path)) {
+        throw new InvalidInput('request must be {path: absolute path of the open document}');
+      }
+      return choosePath(body.path);
     },
     'GET /api/config': () => ({ config: loadConfig(home), file: configFile(home) }),
     'PUT /api/config': async (url, req) => {
       const config = await readJsonBody(req);
-      try {
-        saveConfig(home, config);
-      } catch (error) {
-        throw new HttpError(400, error.message);
-      }
+      saveConfig(home, config);
       log.info('config-saved', {});
       return { config };
     },
@@ -143,17 +175,11 @@ export function createApp({ home, token, log }) {
   async function route(req, res) {
     const url = new URL(req.url, 'http://127.0.0.1');
     const port = req.socket.localPort;
-    // A page on another site can make the browser call 127.0.0.1 under its own
-    // host name (DNS rebinding); such requests carry a foreign Host header.
-    if (req.headers.host !== `127.0.0.1:${port}` && req.headers.host !== `localhost:${port}`) {
-      throw new HttpError(403, 'unexpected Host header');
-    }
+    checkCaller(req, port);
     log.debug('request', { method: req.method, url: url.pathname });
 
     if (req.method === 'GET' && STATIC_FILES[url.pathname]) return sendStatic(res, STATIC_FILES[url.pathname]);
-    if (req.method === 'GET' && url.pathname === '/api/health') {
-      return sendJson(res, 200, { ok: true, pid: process.pid, version: VERSION });
-    }
+    if (req.method === 'GET' && url.pathname === '/api/health') return sendJson(res, 200, { ok: true, pid: process.pid });
     if (req.method === 'GET' && url.pathname === '/open') {
       // Entry point used by the CLI: trade the token for a cookie, then show the editor.
       if (!sameToken(url.searchParams.get('token'), token)) throw new HttpError(403, 'invalid token: open files with the txted command');
@@ -176,58 +202,13 @@ export function createApp({ home, token, log }) {
     try {
       await route(req, res);
     } catch (error) {
-      const status = error instanceof HttpError ? error.status : error instanceof ConflictError ? 409 : 500;
-      const extra = error instanceof ConflictError ? { mtimeMs: error.mtimeMs } : error.extra || {};
-      log.error('request-failed', { method: req.method, url: req.url.split('?')[0], status, message: error.message });
+      const status = statusOf(error);
+      const fields = { method: req.method, url: req.url.split('?')[0], status, message: error.message };
+      // A refused request is routine; only a failure of the server itself is an error.
+      if (status < 500) log.info('request-refused', fields);
+      else log.error('request-failed', fields);
       if (res.headersSent) return res.end();
-      sendJson(res, status, { error: error.message, ...extra });
+      sendJson(res, status, { error: error.message });
     }
   };
-}
-
-export function serverFile(home) {
-  return path.join(home, 'server.json');
-}
-
-/** Info about the last started server, or null. */
-export function readServerFile(home) {
-  const file = serverFile(home);
-  return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
-}
-
-function listen(server, port) {
-  return new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(port, '127.0.0.1', () => {
-      server.removeListener('error', reject);
-      resolve();
-    });
-  });
-}
-
-/**
- * Start listening on 127.0.0.1 and record port, pid and token in server.json.
- * Reuses the previous port and token when possible, so that editor tabs left
- * open across a restart keep working.
- */
-export async function startServer({ home, log, port }) {
-  fs.mkdirSync(home, { recursive: true });
-  loadConfig(home); // refuse to start on an invalid config
-  const previous = readServerFile(home);
-  const token = previous?.token ?? crypto.randomBytes(24).toString('hex');
-  const server = http.createServer(createApp({ home, token, log }));
-
-  const wanted = port ?? previous?.port ?? 0;
-  try {
-    await listen(server, wanted);
-  } catch (error) {
-    // An explicitly requested port must be honoured or fail.
-    if (error.code !== 'EADDRINUSE' || port !== undefined) throw error;
-    await listen(server, 0);
-  }
-
-  const info = { port: server.address().port, pid: process.pid, token, version: VERSION, startedAt: new Date().toISOString() };
-  fs.writeFileSync(serverFile(home), JSON.stringify(info, null, 2) + '\n', { mode: 0o600 });
-  log.info('start', { port: info.port, pid: info.pid, version: VERSION, home });
-  return { server, info };
 }

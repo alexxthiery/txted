@@ -1,4 +1,4 @@
-// Settings panel: comment delimiters per file type, categories and colors.
+// Settings panel: comment delimiters per file type and the comment color.
 // The form edits a copy of the config; Save sends it to the server, which is
 // the only place settings are validated. Its error message is shown as is.
 
@@ -33,19 +33,6 @@ function syntaxSection(type, syntax) {
 export function renderSettings(container, { config, onSaved }) {
   const draft = structuredClone(config);
   const status = el('p', { className: 'settings-status' });
-  const categoryList = el('div');
-
-  function drawCategories() {
-    categoryList.replaceChildren(...draft.categories.map((category, index) =>
-      el('div', { className: 'settings-category' },
-        el('input', { type: 'color', value: category.color, oninput: (event) => { category.color = event.target.value; } }),
-        textInput(category.tag, (value) => { category.tag = value; }),
-        el('button', {
-          type: 'button', textContent: '×', title: 'Remove this category',
-          onclick: () => { draft.categories.splice(index, 1); drawCategories(); },
-        }))));
-  }
-  drawCategories();
 
   async function save() {
     status.className = 'settings-status';
@@ -65,13 +52,10 @@ export function renderSettings(container, { config, onSaved }) {
     ...Object.keys(draft.syntax).map((type) => syntaxSection(type, draft.syntax[type])),
     el('p', { className: 'panel-note', textContent: 'Spaces count: "{{ " writes a space after the braces. Comments already in your files are not converted when delimiters change.' }),
     el('fieldset', {},
-      el('legend', { textContent: 'Categories' }),
-      categoryList,
-      el('button', {
-        type: 'button', textContent: 'Add category',
-        onclick: () => { draft.categories.push({ tag: 'new', color: '#7c3aed' }); drawCategories(); },
-      })),
-    el('p', { className: 'panel-note', textContent: 'A comment is written "tag: text". The first category is the default.' }),
+      el('legend', { textContent: 'Appearance' }),
+      el('label', { className: 'settings-color' },
+        el('input', { type: 'color', value: draft.color, oninput: (event) => { draft.color = event.target.value; } }),
+        'Comment color')),
     el('button', { type: 'button', className: 'settings-save', textContent: 'Save settings', onclick: save }),
     status,
     el('p', { className: 'panel-note', textContent: 'Shortcuts are set in the config file (see "txted --status" for its location).' }),

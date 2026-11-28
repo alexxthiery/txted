@@ -8,9 +8,10 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { txtedHome, loadConfig, configFile } from '../server/config.js';
 import { createLogger } from '../server/log.js';
-import { startServer, readServerFile, serverFile, ROOT, VERSION } from '../server/server.js';
+import { ROOT, VERSION } from '../server/server.js';
+import { startServer, readServerFile, recordStopped } from '../server/start.js';
 import { readDocument } from '../server/files.js';
-import { parseComments } from '../src/comments.js';
+import { listComments } from '../src/comments.js';
 import { fileType } from '../src/filetypes.js';
 
 const USAGE = `txted ${VERSION} - Markdown/LaTeX editor with inline comments
@@ -23,9 +24,11 @@ const USAGE = `txted ${VERSION} - Markdown/LaTeX editor with inline comments
   txted --help
 
 Environment:
-  TXTED_HOME     state directory (default ~/.txted)
-  TXTED_DEBUG=1  log every request
-  TXTED_NO_OPEN=1  print the editor URL instead of opening a browser`;
+  TXTED_HOME         state directory (default ~/.txted)
+  TXTED_NO_OPEN=1    print the editor URL instead of opening a browser
+Read by the server when it starts (no effect on a server that already runs):
+  TXTED_DEBUG=1      log every request
+  TXTED_NO_DIALOG=1  Save as asks for a path in text instead of the system dialog`;
 
 class UsageError extends Error {}
 
@@ -74,11 +77,16 @@ async function startDetached() {
   let exitCode = null;
   child.on('exit', (code) => { exitCode = code; });
   const logFile = path.join(home, 'server.log');
+  let checksAfterExit = 0;
   for (let attempt = 0; attempt < 50; attempt++) {
     await new Promise((resolve) => setTimeout(resolve, 100));
-    if (exitCode !== null) throw new Error(`server exited with code ${exitCode} while starting; see ${logFile}`);
+    // Usually our child. If another txted call started a server at the same
+    // moment, ours gives way to it (server.lock) and that one is used instead.
     const info = await runningServer();
-    if (info && info.pid === child.pid) return info;
+    if (info) return info;
+    if (exitCode !== null && ++checksAfterExit > 10) {
+      throw new Error(`server exited with code ${exitCode} while starting; see ${logFile}`);
+    }
   }
   throw new Error(`server did not start within 5 s; see ${logFile}`);
 }
@@ -128,12 +136,10 @@ async function foreground() {
     log.error('start-failed', { message: error.message });
     throw error;
   }
-  const { server, info } = started;
   const stop = (signal) => {
     log.info('stop', { signal });
-    // Only forget the pid: port and token are kept so open tabs survive a restart.
-    fs.writeFileSync(serverFile(home), JSON.stringify({ ...info, pid: null }, null, 2) + '\n');
-    server.close();
+    recordStopped(home);
+    started.server.close();
     process.exit(0);
   };
   process.on('SIGTERM', () => stop('SIGTERM'));
@@ -158,21 +164,14 @@ async function stop() {
   console.log(`stopped server (pid ${info.pid})`);
 }
 
-function listComments(file) {
+function printComments(file) {
   if (!file) throw new UsageError('usage: txted comments <file>');
   const filePath = path.resolve(file);
   const doc = readDocument(filePath);
   if (doc.isNew) throw new Error(`no such file: ${filePath}`);
-  const config = loadConfig(home);
   const type = fileType(filePath);
-  const comments = parseComments(doc.content, config.syntax[type], config.categories.map((c) => c.tag));
-  let line = 1;
-  let scanned = 0;
-  const listed = comments.map((c) => {
-    for (; scanned < c.textFrom; scanned++) if (doc.content[scanned] === '\n') line++;
-    return { line, tag: c.tag, text: c.text, comment: c.body };
-  });
-  console.log(JSON.stringify({ file: filePath, type, comments: listed }, null, 2));
+  const comments = listComments(doc.content, loadConfig(home).syntax[type]);
+  console.log(JSON.stringify({ file: filePath, type, comments }, null, 2));
 }
 
 async function main(args) {
@@ -181,7 +180,7 @@ async function main(args) {
   if (first === '--foreground') return foreground();
   if (first === '--status') return status();
   if (first === '--stop') return stop();
-  if (first === 'comments') return listComments(rest[0]);
+  if (first === 'comments') return printComments(rest[0]);
   if (first.startsWith('--')) throw new UsageError(`unknown option ${first}\n\n${USAGE}`);
   return openFiles(args);
 }

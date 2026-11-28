@@ -7,13 +7,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { commentProblem } from '../src/comments.js';
 import { FILE_TYPES } from '../src/filetypes.js';
+import { InvalidInput } from './errors.js';
 
 /** State directory: config, server info, log, history. Override with TXTED_HOME. */
 export function txtedHome() {
   return process.env.TXTED_HOME || path.join(os.homedir(), '.txted');
 }
 
-export const CONFIG_VERSION = 1;
+const CONFIG_VERSION = 2;
 
 const DEFAULT_CONFIG = {
   version: CONFIG_VERSION,
@@ -21,11 +22,7 @@ const DEFAULT_CONFIG = {
     md: { open: '{{ ', mid: ' [[', close: ']] }}', balanced: false },
     tex: { open: '\\cmt{', mid: '}{', close: '}', balanced: true },
   },
-  categories: [
-    { tag: 'fix', color: '#e5484d' },
-    { tag: '?', color: '#3b82f6' },
-    { tag: 'note', color: '#d9a400' },
-  ],
+  color: '#d9a400', // highlight and chip color of comments
   keys: { comment: 'Mod-k', toggleRaw: 'Mod-Shift-e', removeComment: 'Mod-Shift-k' },
 };
 
@@ -35,7 +32,7 @@ export function defaultConfig() {
 
 function fail(where, problem, value) {
   const got = value === undefined ? '' : ` (got ${JSON.stringify(value)})`;
-  throw new Error(`${where} ${problem}${got}`);
+  throw new InvalidInput(`${where} ${problem}${got}`);
 }
 
 function checkObject(value, keys, where) {
@@ -59,39 +56,36 @@ function checkSyntax(syntax, where) {
   for (const name of ['open', 'mid', 'close']) checkString(syntax[name], `${where}.${name}`);
   if (typeof syntax.balanced !== 'boolean') fail(`${where}.balanced`, 'must be true or false', syntax.balanced);
   // Delimiters that cannot be told apart would write comments nobody can read back.
-  if (commentProblem('sample text', 'tag', 'sample comment', syntax)) {
+  if (commentProblem('sample text', 'sample comment', syntax)) {
     fail(where, 'is ambiguous: a comment written with these delimiters cannot be read back');
   }
 }
 
-function checkCategories(categories, where) {
-  if (!Array.isArray(categories) || categories.length === 0) fail(where, 'must be a non-empty list', categories);
-  const seen = new Set();
-  categories.forEach((category, i) => {
-    const at = `${where}[${i}]`;
-    checkObject(category, ['tag', 'color'], at);
-    checkString(category.tag, `${at}.tag`);
-    if (/[\s:]/.test(category.tag)) fail(`${at}.tag`, 'must not contain spaces or ":"', category.tag);
-    if (seen.has(category.tag)) fail(`${at}.tag`, 'is used twice', category.tag);
-    seen.add(category.tag);
-    if (typeof category.color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(category.color)) {
-      fail(`${at}.color`, 'must be a hex color like #e5484d', category.color);
-    }
-  });
+// A shortcut in CodeMirror's notation: modifiers joined by "-", then one key.
+// A name CodeMirror does not know would throw on every key press in the page.
+const MODIFIER = /^(mod|cmd|meta|m|ctrl|control|c|alt|a|shift|s)$/i;
+const KEY = /^(\S|[A-Z][A-Za-z0-9]+)$/; // one character, or a named key such as Enter, F5, ArrowUp
+
+function checkKey(key, where) {
+  checkString(key, where);
+  const parts = key.split('-');
+  const last = key.endsWith('-') && key.length > 1 ? '' : parts.pop(); // "Mod-" has no key
+  if (!KEY.test(last) || !parts.every((part) => MODIFIER.test(part))) {
+    fail(where, 'must be a shortcut like Mod-k or Mod-Shift-e (modifiers Mod, Ctrl, Alt, Shift, Cmd joined by "-", then one key)', key);
+  }
 }
 
-/** Throws an Error naming the first invalid setting. Returns the config unchanged. */
+/** Throws InvalidInput naming the first invalid setting. Returns the config unchanged. */
 export function validateConfig(config) {
-  checkObject(config, ['version', 'syntax', 'categories', 'keys'], 'config');
+  checkObject(config, ['version', 'syntax', 'color', 'keys'], 'config');
   if (config.version !== CONFIG_VERSION) fail('config.version', `must be ${CONFIG_VERSION}`, config.version);
   checkObject(config.syntax, FILE_TYPES, 'config.syntax');
   for (const type of FILE_TYPES) checkSyntax(config.syntax[type], `config.syntax.${type}`);
-  checkCategories(config.categories, 'config.categories');
-  checkObject(config.keys, ['comment', 'toggleRaw', 'removeComment'], 'config.keys');
-  for (const [name, key] of Object.entries(config.keys)) {
-    checkString(key, `config.keys.${name}`);
-    if (/\s/.test(key)) fail(`config.keys.${name}`, 'must be a key name like Mod-k, without spaces', key);
+  if (typeof config.color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(config.color)) {
+    fail('config.color', 'must be a hex color like #d9a400', config.color);
   }
+  checkObject(config.keys, ['comment', 'toggleRaw', 'removeComment'], 'config.keys');
+  for (const [name, key] of Object.entries(config.keys)) checkKey(key, `config.keys.${name}`);
   return config;
 }
 

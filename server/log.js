@@ -15,7 +15,7 @@ const MAX_LOG_BYTES = 5 * 1024 * 1024;
 export function createLogger({ home, echo = false, debug = false }) {
   fs.mkdirSync(home, { recursive: true });
   const file = path.join(home, 'server.log');
-  // Keep one previous log so the file cannot grow without bound.
+  // Checked when a server starts: an oversized log is set aside, keeping one previous file.
   if (fs.existsSync(file) && fs.statSync(file).size > MAX_LOG_BYTES) {
     fs.renameSync(file, file + '.1');
   }
