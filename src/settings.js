@@ -1,4 +1,4 @@
-// Settings panel: comment delimiters per file type and the comment color.
+// Settings panel: comment delimiters per file type, the comment color, line widths.
 // The form edits a copy of the config; Save sends it to the server, which is
 // the only place settings are validated. Its error message is shown as is.
 
@@ -27,12 +27,18 @@ function syntaxSection(type, syntax) {
  * Draw the settings form into `container`.
  * @param {HTMLElement} container
  * @param {object} options
- * @param {object} options.config                 current config (not modified)
+ * @param {object} options.config                 the settings to show (not modified)
+ * @param {object} options.defaults               what "Reset to defaults" shows
+ * @param {string} [options.note]                 message shown under the buttons
  * @param {(config: object) => void} options.onSaved  called with the config the server accepted
  */
-export function renderSettings(container, { config, onSaved }) {
+export function renderSettings(container, { config, defaults, onSaved, note = '' }) {
   const draft = structuredClone(config);
-  const status = el('p', { className: 'settings-status' });
+  const status = el('p', { className: 'settings-status', textContent: note });
+  // Reset only fills the form: nothing changes until Save, so a slip is harmless.
+  const reset = () => renderSettings(container, {
+    config: defaults, defaults, onSaved, note: 'Defaults loaded into the form. Press Save settings to apply them.',
+  });
 
   async function save() {
     status.className = 'settings-status';
@@ -55,8 +61,18 @@ export function renderSettings(container, { config, onSaved }) {
       el('legend', { textContent: 'Appearance' }),
       el('label', { className: 'settings-color' },
         el('input', { type: 'color', value: draft.color, oninput: (event) => { draft.color = event.target.value; } }),
-        'Comment color')),
-    el('button', { type: 'button', className: 'settings-save', textContent: 'Save settings', onclick: save }),
+        'Comment color'),
+      ...Object.entries({ source: 'Source', preview: 'Preview' }).map(([pane, label]) =>
+        el('label', { className: 'settings-width' },
+          el('input', {
+            type: 'number', min: 30, max: 300, value: draft.lineWidth[pane],
+            // An empty or half-typed field is sent as it is; the server says what is wrong with it.
+            oninput: (event) => { draft.lineWidth[pane] = event.target.value === '' ? null : Number(event.target.value); },
+          }),
+          `${label}: characters per line`))),
+    el('div', { className: 'settings-buttons' },
+      el('button', { type: 'button', className: 'settings-save', textContent: 'Save settings', onclick: save }),
+      el('button', { type: 'button', textContent: 'Reset to defaults', onclick: reset })),
     status,
     el('p', { className: 'panel-note', textContent: 'Shortcuts are set in the config file (see "txted --status" for its location).' }),
   );

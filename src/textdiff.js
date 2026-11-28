@@ -1,4 +1,5 @@
-// Smallest single replacement between two texts. Pure, no DOM.
+// Smallest single replacement between two texts, and what it does to line
+// numbers. Pure, no DOM.
 
 /**
  * The one edit that turns `oldText` into `newText`: replace [from, to) of
@@ -19,4 +20,40 @@ export function changedRange(oldText, newText) {
     newEnd--;
   }
   return { from, to: oldEnd, insert: newText.slice(from, newEnd) };
+}
+
+function countLines(text, from, to) {
+  let count = 0;
+  for (let index = text.indexOf('\n', from); index !== -1 && index < to; index = text.indexOf('\n', index + 1)) count++;
+  return count;
+}
+
+/** Line numbers of `text`, whose part [from, to) is replaced by `otherLines` line breaks, in the other text. */
+function mapper(text, from, to, otherLines) {
+  const first = countLines(text, 0, from); // line where the replaced part starts
+  const own = countLines(text, from, to);
+  const atLineStart = (offset) => offset === 0 || text[offset - 1] === '\n';
+  return (line) => {
+    if (line > first + own || (line === first + own && atLineStart(to))) return line + otherLines - own; // starts after the part
+    if (line < first || (line === first && !atLineStart(from))) return line; // starts before it
+    return first + Math.min(line - first, otherLines); // starts inside it: the nearest line of what replaced it
+  };
+}
+
+/**
+ * Where the lines of one version of a text are in another version (0-based).
+ * Exact for lines outside the changed part; a line inside it maps to a line of
+ * what replaced it.
+ * Used to look up a place in something built from the saved file (a PDF) while
+ * the editor holds unsaved edits.
+ * @returns {{toNew: (line: number) => number, toOld: (line: number) => number}}
+ */
+export function lineMap(oldText, newText) {
+  const range = changedRange(oldText, newText);
+  if (!range) return { toNew: (line) => line, toOld: (line) => line };
+  const newTo = range.from + range.insert.length;
+  return {
+    toNew: mapper(oldText, range.from, range.to, countLines(newText, range.from, newTo)),
+    toOld: mapper(newText, range.from, newTo, countLines(oldText, range.from, range.to)),
+  };
 }

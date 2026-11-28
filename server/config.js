@@ -23,6 +23,7 @@ const DEFAULT_CONFIG = {
     tex: { open: '\\cmt{', mid: '}{', close: '}', balanced: true },
   },
   color: '#d9a400', // highlight and chip color of comments
+  lineWidth: { source: 105, preview: 72 }, // widest line of text, in characters, in each pane
   keys: { comment: 'Mod-k', toggleRaw: 'Mod-Shift-e', removeComment: 'Mod-Shift-k' },
 };
 
@@ -77,12 +78,18 @@ function checkKey(key, where) {
 
 /** Throws InvalidInput naming the first invalid setting. Returns the config unchanged. */
 export function validateConfig(config) {
-  checkObject(config, ['version', 'syntax', 'color', 'keys'], 'config');
+  checkObject(config, ['version', 'syntax', 'color', 'lineWidth', 'keys'], 'config');
   if (config.version !== CONFIG_VERSION) fail('config.version', `must be ${CONFIG_VERSION}`, config.version);
   checkObject(config.syntax, FILE_TYPES, 'config.syntax');
   for (const type of FILE_TYPES) checkSyntax(config.syntax[type], `config.syntax.${type}`);
   if (typeof config.color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(config.color)) {
     fail('config.color', 'must be a hex color like #d9a400', config.color);
+  }
+  checkObject(config.lineWidth, ['source', 'preview'], 'config.lineWidth');
+  for (const [pane, width] of Object.entries(config.lineWidth)) {
+    if (!Number.isInteger(width) || width < 30 || width > 300) {
+      fail(`config.lineWidth.${pane}`, 'must be a whole number from 30 to 300', width);
+    }
   }
   checkObject(config.keys, ['comment', 'toggleRaw', 'removeComment'], 'config.keys');
   for (const [name, key] of Object.entries(config.keys)) checkKey(key, `config.keys.${name}`);

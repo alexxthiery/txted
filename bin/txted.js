@@ -60,9 +60,12 @@ function codeChangedSince(isoTime) {
 function checkBundle() {
   const bundle = path.join(ROOT, 'dist', 'app.js');
   if (!fs.existsSync(bundle)) {
-    throw new Error(`browser bundle missing: run "npm install && npm run build" in ${ROOT}`);
+    throw new Error(`browser bundle missing: run "npm ci" in ${ROOT}`);
   }
-  if (newestMtime(path.join(ROOT, 'src')) > fs.statSync(bundle).mtimeMs) {
+  // Only a working copy can be rebuilt. An installed copy has no packages, and
+  // its file dates come from unpacking, not from the build.
+  const canBuild = fs.existsSync(path.join(ROOT, 'node_modules'));
+  if (canBuild && newestMtime(path.join(ROOT, 'src')) > fs.statSync(bundle).mtimeMs) {
     console.error(`warning: src/ is newer than dist/app.js; run "npm run build" in ${ROOT}`);
   }
 }

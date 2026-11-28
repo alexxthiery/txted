@@ -13,14 +13,15 @@ const TXTED = path.join(ROOT, 'bin', 'txted.js');
 const HAS_BUNDLE = fs.existsSync(path.join(ROOT, 'dist', 'app.js'));
 
 // Run the CLI against its own state folder; never opens a browser or a dialog.
-function txted(home, ...args) {
+function run(script, home, ...args) {
   const env = { ...process.env, TXTED_HOME: home, TXTED_NO_OPEN: '1', TXTED_NO_DIALOG: '1' };
   return new Promise((resolve) => {
-    execFile(process.execPath, [TXTED, ...args], { env }, (error, stdout, stderr) => {
+    execFile(process.execPath, [script, ...args], { env }, (error, stdout, stderr) => {
       resolve({ code: error ? error.code : 0, stdout, stderr });
     });
   });
 }
+const txted = (home, ...args) => run(TXTED, home, ...args);
 
 test('txted comments prints the comments of a file as JSON, with lines', async (t) => {
   // This output is the contract with agents that read comments.
@@ -113,4 +114,32 @@ test('opening files starts one server, reuses it, and --stop ends it', { skip: !
   for (let i = 0; i < 40 && fs.existsSync(lockFile(home)); i++) await new Promise((resolve) => setTimeout(resolve, 50));
   assert.equal(fs.existsSync(lockFile(home)), false);
   assert.match((await txted(home, '--status')).stdout, /server: {2}not running/);
+});
+
+test('a copy holding only the shipped files runs, and gives build advice only where a build is possible', { skip: !HAS_BUNDLE && 'needs "npm run build" first' }, async (t) => {
+  // What `npm install -g` leaves on disk: the "files" of package.json, no
+  // node_modules. A package needed at run time, or a folder missing from
+  // "files", fails here instead of on the machine of whoever installs txted.
+  const copy = path.join(tempDir(t), 'txted');
+  const shipped = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).files;
+  for (const entry of ['package.json', ...shipped]) fs.cpSync(path.join(ROOT, entry), path.join(copy, entry), { recursive: true });
+  // Unpacking does not keep the order in which the files were built.
+  const earlier = new Date(Date.now() - 3600 * 1000);
+  fs.utimesSync(path.join(copy, 'dist', 'app.js'), earlier, earlier);
+  const installed = path.join(copy, 'bin', 'txted.js');
+  const home = tempDir(t);
+  t.after(() => run(installed, home, '--stop'));
+  const file = path.join(tempDir(t), 'a.md');
+  fs.writeFileSync(file, 'x {{ y [[z]] }}\n');
+
+  const opened = await run(installed, home, file);
+  assert.equal(opened.code, 0, opened.stderr);
+  assert.equal(opened.stderr, '', 'an installed copy cannot be rebuilt: no advice to do so');
+  const origin = new URL(opened.stdout.trim()).origin;
+  assert.equal((await fetch(`${origin}/app.js`)).status, 200);
+  assert.match(await (await fetch(origin)).text(), /app\.js/);
+
+  // In a working copy (packages installed) the same state means a forgotten build.
+  fs.mkdirSync(path.join(copy, 'node_modules'));
+  assert.match((await run(installed, home, file)).stderr, /src\/ is newer than dist\/app\.js; run "npm run build"/);
 });

@@ -18,7 +18,16 @@ async function startTestServer(t) {
   // The save dialog is replaced: a real one would open on the screen and wait for a click.
   const dialog = { calls: [], answer: { available: true, path: '/chosen/by user.md' } };
   const choosePath = async (currentPath) => { dialog.calls.push(currentPath); return dialog.answer; };
-  const server = http.createServer(createApp({ home, token: TOKEN, log, choosePath }));
+  // TeX is replaced too: the build service has its own tests, with and without the real tools.
+  const latex = {
+    calls: [],
+    pdf: path.join(docs, 'built.pdf'),
+    build: async (file) => { latex.calls.push(['build', file]); return { root: file, ok: true, errors: [], pdf: 12, ms: 3 }; },
+    pdfFile: (file) => { latex.calls.push(['pdfFile', file]); return latex.pdf; },
+    toPdf: async (file, line) => { latex.calls.push(['toPdf', file, line]); return { page: 2, x: 1, y: 2, width: 3, height: 4 }; },
+    toSource: async (file, page, x, y) => { latex.calls.push(['toSource', file, page, x, y]); return { file, line: 9 }; },
+  };
+  const server = http.createServer(createApp({ home, token: TOKEN, log, choosePath, latex }));
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
   const { port } = server.address();
@@ -38,7 +47,7 @@ async function startTestServer(t) {
     const json = response.headers.get('content-type')?.includes('json') ? JSON.parse(text) : null;
     return { status: response.status, json, text, headers: response.headers };
   }
-  return { home, docs, port, base, log, call, dialog };
+  return { home, docs, port, base, log, call, dialog, latex };
 }
 
 test('API calls without the cookie, or with a wrong one, are refused', async (t) => {
@@ -199,6 +208,7 @@ test('config: defaults served, invalid update refused with its key, valid update
   const { call, home } = await startTestServer(t);
   const initial = await call('GET', '/api/config');
   assert.deepEqual(initial.json.config, defaultConfig());
+  assert.deepEqual(initial.json.defaults, defaultConfig());
   assert.equal(initial.json.file, configFile(home));
 
   const invalid = defaultConfig();
@@ -212,7 +222,9 @@ test('config: defaults served, invalid update refused with its key, valid update
   changed.color = '#aa00ff';
   changed.syntax.tex.open = '\\note{';
   assert.equal((await call('PUT', '/api/config', { body: changed })).status, 200);
-  assert.deepEqual((await call('GET', '/api/config')).json.config, changed);
+  const after = (await call('GET', '/api/config')).json;
+  assert.deepEqual(after.config, changed);
+  assert.deepEqual(after.defaults, defaultConfig()); // what "Reset to defaults" in the settings goes back to
 });
 
 test('the log records events but never document text', async (t) => {
@@ -335,4 +347,126 @@ test('a file that does not exist yet opens empty, has no modification time and n
   assert.deepEqual((await call('GET', '/api/stat', { query: { path: file } })).json, { mtimeMs: null });
   assert.deepEqual((await call('GET', '/api/history', { query: { path: file } })).json, { snapshots: [] });
   assert.equal(fs.existsSync(file), false);
+});
+
+test('a draft is returned when its document is opened, and is gone once the document is saved', async (t) => {
+  // Unsaved comments must survive leaving the file, and must not come back after a save.
+  const { call, docs } = await startTestServer(t);
+  const file = path.join(docs, 'paper.md');
+  fs.writeFileSync(file, 'on disk\n');
+  const opened = await call('GET', '/api/file', { query: { path: file } });
+  assert.equal(opened.json.draft, null);
+
+  const kept = await call('PUT', '/api/draft', { query: { path: file }, body: { content: 'on disk\n{{ unsaved [[comment]] }}\n', baseMtimeMs: opened.json.mtimeMs } });
+  assert.equal(kept.status, 200);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'on disk\n'); // the document itself is untouched
+  const reopened = (await call('GET', '/api/file', { query: { path: file } })).json;
+  assert.deepEqual([reopened.content, reopened.draft.content, reopened.draft.baseMtimeMs], ['on disk\n', 'on disk\n{{ unsaved [[comment]] }}\n', opened.json.mtimeMs]);
+  assert.equal(reopened.draft.savedAt, kept.json.savedAt);
+
+  await call('PUT', '/api/file', { query: { path: file }, body: { content: 'saved\n', eol: '\n', bom: false, baseMtimeMs: opened.json.mtimeMs } });
+  assert.equal((await call('GET', '/api/file', { query: { path: file } })).json.draft, null);
+});
+
+test('a discarded draft goes to history; a draft merely removed does not', async (t) => {
+  // "Discard" must stay recoverable: the text is one click away in the History panel.
+  const { call, docs } = await startTestServer(t);
+  const file = path.join(docs, 'paper.md');
+  fs.writeFileSync(file, 'on disk\n');
+  const history = async () => {
+    const { snapshots } = (await call('GET', '/api/history', { query: { path: file } })).json;
+    return Promise.all(snapshots.map((s) => call('GET', '/api/history/item', { query: { path: file, id: s.id } }).then((r) => r.json.content)));
+  };
+  await call('PUT', '/api/draft', { query: { path: file }, body: { content: 'thrown away\n', baseMtimeMs: 1 } });
+  assert.deepEqual((await call('DELETE', '/api/draft', { query: { path: file, discard: '1' } })).json, { deleted: true });
+  assert.deepEqual(await history(), ['thrown away\n']);
+
+  await call('PUT', '/api/draft', { query: { path: file }, body: { content: 'back to the saved text\n', baseMtimeMs: 1 } });
+  assert.deepEqual((await call('DELETE', '/api/draft', { query: { path: file } })).json, { deleted: true });
+  assert.deepEqual(await history(), ['thrown away\n']);
+  assert.deepEqual((await call('DELETE', '/api/draft', { query: { path: file } })).json, { deleted: false });
+});
+
+test('draft and folder routes refuse malformed requests and strangers', async (t) => {
+  const { call, docs } = await startTestServer(t);
+  const file = path.join(docs, 'paper.md');
+  const bad = await call('PUT', '/api/draft', { query: { path: file }, body: { content: 5 } });
+  assert.equal(bad.status, 400);
+  assert.match(bad.json.error, /draft request must be \{content: string, baseMtimeMs: number\|null\}/);
+  assert.equal((await call('PUT', '/api/draft', { query: { path: file }, body: { content: 'x', baseMtimeMs: null }, headers: {} })).status, 403);
+  assert.equal((await call('GET', '/api/dir', { query: { path: docs }, headers: {} })).status, 403);
+  const notFolder = await call('GET', '/api/dir', { query: { path: path.join(docs, 'missing') } });
+  assert.equal(notFolder.status, 400);
+  assert.match(notFolder.json.error, /folder does not exist/);
+});
+
+test('a folder listing shows documents and marks the ones with unsaved work', async (t) => {
+  const { call, docs } = await startTestServer(t);
+  fs.mkdirSync(path.join(docs, 'sections'));
+  for (const name of ['a.md', 'b.tex', 'picture.png']) fs.writeFileSync(path.join(docs, name), 'x');
+  await call('PUT', '/api/draft', { query: { path: path.join(docs, 'b.tex') }, body: { content: 'unsaved', baseMtimeMs: 1 } });
+  const listing = (await call('GET', '/api/dir', { query: { path: docs } })).json;
+  assert.deepEqual(listing.entries.map((e) => [e.kind, e.name, e.draft]), [['dir', 'sections', false], ['file', 'a.md', false], ['file', 'b.tex', true]]);
+  assert.equal(listing.parent, path.dirname(docs));
+});
+
+test('the LaTeX routes hand the document to the build service and return its answers', async (t) => {
+  const { call, docs, latex, base, port } = await startTestServer(t);
+  const file = path.join(docs, 'paper.tex');
+  fs.writeFileSync(file, '\\documentclass{article}');
+
+  const built = await call('POST', '/api/latex/build', { query: { path: file } });
+  assert.deepEqual([built.status, built.json], [200, { root: file, ok: true, errors: [], pdf: 12, ms: 3 }]);
+  const place = await call('GET', '/api/latex/to-pdf', { query: { path: file, line: '7' } });
+  assert.deepEqual(place.json, { place: { page: 2, x: 1, y: 2, width: 3, height: 4 } });
+  const source = await call('GET', '/api/latex/to-source', { query: { path: file, page: '3', x: '120.5', y: '300' } });
+  assert.deepEqual(source.json, { source: { file, line: 9 } });
+  assert.deepEqual(latex.calls, [['build', file], ['toPdf', file, 7], ['toSource', file, 3, 120.5, 300]]);
+
+  // The PDF goes out as the bytes on disk, not as JSON.
+  const bytes = Buffer.from([0x25, 0x50, 0x44, 0x46, 0x00, 0xff, 0x0a]);
+  fs.writeFileSync(latex.pdf, bytes);
+  const response = await fetch(`${base}/api/latex/pdf?${new URLSearchParams({ path: file })}`, { headers: { cookie: `txted_${port}=${TOKEN}` } });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('content-type'), 'application/pdf');
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes);
+});
+
+test('the LaTeX routes refuse other file types, malformed numbers, a PDF that is not built, and strangers', async (t) => {
+  const { call, docs, latex } = await startTestServer(t);
+  const tex = path.join(docs, 'paper.tex');
+  const notes = path.join(docs, 'notes.md');
+
+  const wrongType = await call('POST', '/api/latex/build', { query: { path: notes } });
+  assert.equal(wrongType.status, 400);
+  assert.match(wrongType.json.error, /LaTeX/);
+  for (const query of [{ path: tex }, { path: tex, line: 'abc' }, { path: tex, line: '0' }, { path: tex, line: '2.5' }]) {
+    assert.equal((await call('GET', '/api/latex/to-pdf', { query })).status, 400, JSON.stringify(query));
+  }
+  assert.equal((await call('GET', '/api/latex/to-source', { query: { path: tex, page: '1', x: 'NaN', y: '3' } })).status, 400);
+  const noPdf = await call('GET', '/api/latex/pdf', { query: { path: tex } });
+  assert.equal(noPdf.status, 400);
+  assert.match(noPdf.json.error, /no PDF/);
+  // Running TeX on a file is not something a page on another site may ask for.
+  const before = latex.calls.filter(([name]) => name === 'build').length;
+  assert.equal((await call('POST', '/api/latex/build', { query: { path: tex }, headers: {} })).status, 403);
+  assert.equal(latex.calls.filter(([name]) => name === 'build').length, before);
+});
+
+test('the comments of a whole LaTeX paper are served, and only for LaTeX files', async (t) => {
+  const { call, docs } = await startTestServer(t);
+  const main = path.join(docs, 'main.tex');
+  const part = path.join(docs, 'part.tex');
+  fs.writeFileSync(main, '\\documentclass{article}\n\\input{part}\n');
+  fs.writeFileSync(part, 'A \\cmt{claim}{cite} here.\n');
+
+  const listed = await call('GET', '/api/latex/comments', { query: { path: main } });
+  assert.equal(listed.status, 200);
+  assert.deepEqual(listed.json.files.map((file) => [file.name, file.comments]), [['main.tex', []], ['part.tex', [{ line: 1, text: 'claim', comment: 'cite' }]]]);
+  assert.equal((await call('GET', '/api/latex/comments', { query: { path: path.join(docs, 'notes.md') } })).status, 400);
+  assert.equal((await call('GET', '/api/latex/comments', { query: { path: main }, headers: {} })).status, 403);
+
+  const structure = await call('GET', '/api/latex/outline', { query: { path: part } });
+  assert.deepEqual(structure.json.files.map((file) => [file.name, file.includes]), [['main.tex', [{ path: part, line: 1 }]], ['part.tex', []]]);
+  assert.equal((await call('GET', '/api/latex/outline', { query: { path: main }, headers: {} })).status, 403);
 });

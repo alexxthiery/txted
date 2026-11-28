@@ -4,6 +4,7 @@
 
 import './style.css';
 import { EditorView, basicSetup } from 'codemirror';
+import { Compartment } from '@codemirror/state';
 import { keymap } from '@codemirror/view';
 import { markdown } from '@codemirror/lang-markdown';
 import { StreamLanguage } from '@codemirror/language';
@@ -12,9 +13,16 @@ import { api } from './api.js';
 import { showError } from './banners.js';
 import { el } from './dom.js';
 import { commentExtension, commentField, setSettings } from './decorations.js';
-import { commentCommands, commentCommand, toggleRaw } from './commands.js';
+import { commentCommands, commentCommand, editComment, toggleRaw } from './commands.js';
 import { createDiskSync } from './disk.js';
 import { createPanels } from './panels.js';
+import { createPreviewPane, LAYOUTS } from './preview.js';
+import { createMarkdownView } from './mdview.js';
+import { createTexView } from './texview.js';
+import { createSidebar } from './sidebar.js';
+import { resizablePanel } from './resize.js';
+import { createThemeSwitch, pickTheme } from './theme.js';
+import { editorTheme } from './editortheme.js';
 
 // One entry per file type of filetypes.js.
 const languages = {
@@ -22,7 +30,26 @@ const languages = {
   tex: () => StreamLanguage.define(stex),
 };
 
-function toolbarButton(label, title, run) {
+// File types that have a rendered preview. Each entry builds a previewer
+// (see mdview.js for the functions it must offer).
+const previewers = {
+  md: (container, getSyntax) => createMarkdownView(container, getSyntax),
+  tex: (container, getSyntax, context) => createTexView(container, context),
+};
+const LAYOUT_BUTTONS = {
+  source: ['Source', 'Show the source only'],
+  split: ['Split', 'Source and rendered preview side by side'],
+  preview: ['Preview', 'Show the rendered preview only, for reading'],
+};
+
+/** A run of related buttons in the toolbar. */
+function toolbarGroup(className = '') {
+  const group = el('span', { className: `toolbar-group ${className}`.trim() });
+  document.getElementById('toolbar-buttons').append(group);
+  return group;
+}
+
+function toolbarButton(group, label, title, run) {
   const button = el('button', {
     textContent: label,
     title,
@@ -30,7 +57,7 @@ function toolbarButton(label, title, run) {
     // mousedown would move the focus out of the editor and drop its selection
     onmousedown: (event) => event.preventDefault(),
   });
-  document.getElementById('toolbar-buttons').append(button);
+  group.append(button);
   return button;
 }
 
@@ -47,12 +74,28 @@ async function start() {
 
   /** Comment syntax for this file's type and comment color, from the current config. */
   const commentSettings = () => ({ syntax: config.syntax[loaded.type], color: config.color });
+  /** Settings that are pure styling reach the stylesheet as variables. */
+  function showAppearance() {
+    const { style } = document.documentElement;
+    style.setProperty('--cmt', config.color);
+    style.setProperty('--source-width', `${config.lineWidth.source}ch`);
+    style.setProperty('--preview-width', `${config.lineWidth.preview}ch`);
+  }
+  showAppearance();
 
-  toolbarButton('Save', 'Write the text to this file (Mod-s)', () => disk.save());
-  toolbarButton('Save as', 'Write the text to another file and continue there (Mod-Shift-s)', () => disk.saveAs());
-  toolbarButton('Comment', `Comment on the selection (${config.keys.comment})`, () => commentCommand(view));
-  const rawButton = toolbarButton('Raw', `Show comments exactly as written in the file (${config.keys.toggleRaw})`, () => toggleRaw(view));
+  const fileGroup = toolbarGroup();
+  const commentGroup = toolbarGroup();
+  const layoutGroup = toolbarGroup('segmented'); // stays empty for file types without a preview
+  const panelGroup = toolbarGroup();
+  toolbarButton(fileGroup, 'Save', 'Write the text to this file (Mod-s)', () => disk.save());
+  toolbarButton(fileGroup, 'Save as', 'Write the text to another file and continue there (Mod-Shift-s)', () => disk.saveAs());
+  toolbarButton(commentGroup, 'Comment', `Comment on the selection (${config.keys.comment})`, () => commentCommand(view));
+  const rawButton = toolbarButton(commentGroup, 'Markup', `Show comments exactly as written in the file (${config.keys.toggleRaw})`, () => toggleRaw(view));
 
+  let preview = null; // set below, once the editor exists
+  let ready = false; // true once every part below exists
+  const themeOfEditor = new Compartment(); // lets the theme switch restyle the editor without rebuilding it
+  const themeAtStart = pickTheme(localStorage.getItem('txted.theme'), window.matchMedia('(prefers-color-scheme: dark)').matches);
   const view = new EditorView({
     parent: document.getElementById('editor'),
     doc: loaded.content,
@@ -64,10 +107,20 @@ async function start() {
       basicSetup,
       EditorView.lineWrapping,
       languages[loaded.type](),
+      themeOfEditor.of(editorTheme[themeAtStart]),
       commentExtension(commentSettings()),
       commentCommands(config.keys),
       EditorView.updateListener.of((update) => {
-        if (update.docChanged) showState();
+        if (!ready) return; // a draft is being restored while the page is still being put together
+        if (update.docChanged) {
+          showState();
+          disk.documentChanged();
+          preview?.documentChanged();
+          sidebar.documentChanged();
+        } else if (update.selectionSet) {
+          preview?.cursorMoved();
+          sidebar.cursorMoved();
+        }
         const before = update.startState.field(commentField);
         const after = update.state.field(commentField);
         rawButton.classList.toggle('active', after.raw);
@@ -76,12 +129,17 @@ async function start() {
     ],
   });
 
+  let diskVersion = loaded.mtimeMs;
   const disk = createDiskSync({
     view,
     loaded,
     onChange() {
       showState();
       panels.refresh('history');
+      if (file.baseMtimeMs !== diskVersion) { // saved or reloaded, not merely a draft kept
+        diskVersion = file.baseMtimeMs;
+        preview?.fileChanged();
+      }
     },
   });
   const { file } = disk;
@@ -98,32 +156,111 @@ async function start() {
     state.classList.toggle('dirty', dirty);
   }
 
+  /** Put the cursor on a line (0-based) of this file, or open another file of the project there. */
+  async function goTo(target, line) {
+    if (target !== file.path) {
+      // As in the file tree: unsaved text is kept as a draft and restored on return.
+      if (!(await disk.leave()) && !window.confirm('Your unsaved changes could not be kept as a draft. Open the other file anyway?')) return;
+      return location.assign(`/?${new URLSearchParams({ path: target, line: String(line + 1) })}`);
+    }
+    const anchor = view.state.doc.line(Math.min(line + 1, view.state.doc.lines)).from;
+    view.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: 'center' }) });
+    view.focus();
+  }
+
+  // Rendered preview, for the file types that have one.
+  if (previewers[loaded.type]) {
+    const container = document.getElementById('preview');
+    const layoutButtons = Object.fromEntries(LAYOUTS.map((layout) =>
+      [layout, toolbarButton(layoutGroup, ...LAYOUT_BUTTONS[layout], () => preview.setLayout(layout))]));
+    preview = createPreviewPane({
+      view,
+      container,
+      divider: document.getElementById('divider'),
+      previewer: previewers[loaded.type](container, () => commentSettings().syntax, {
+        path: file.path,
+        getDocs: () => ({ saved: file.savedDoc, current: view.state.doc }),
+        jump: goTo,
+      }),
+      onOtherFile: goTo,
+      onComment(index, anchor) {
+        const comment = view.state.field(commentField).comments[index];
+        if (comment) editComment(view, comment, anchor);
+      },
+      onLayout(layout) {
+        for (const [name, button] of Object.entries(layoutButtons)) button.classList.toggle('active', name === layout);
+      },
+    });
+  }
+
   const panels = createPanels({
     view,
     file,
+    type: loaded.type,
+    goTo,
     getConfig: () => config,
+    getDefaults: () => configResponse.defaults,
     setConfig(saved) {
       config = saved;
+      showAppearance();
+      view.requestMeasure(); // the line width may have changed
       view.dispatch({ effects: setSettings.of(commentSettings()) });
+      preview?.invalidate();
     },
     replaceText: disk.replaceText,
   });
-  const panelButtons = [
-    ['comments', 'Comments', 'List the comments of this file'],
-    ['history', 'History', 'Earlier versions of this file'],
-    ['settings', 'Settings', 'Comment syntax and color'],
-  ].map(([panel, label, title]) => [panel, toolbarButton(label, title, () => {
+  function togglePanel(panel) {
     panels.toggle(panel);
+    localStorage.setItem('txted.panel', panels.current() ?? '');
     for (const [other, button] of panelButtons) button.classList.toggle('active', panels.current() === other);
-  })]);
+  }
+  const panelButtons = [
+    ['comments', 'Comments', 'List the comments of this file, or of the whole paper for LaTeX'],
+    ['history', 'History', 'Earlier versions of this file'],
+    ['settings', 'Settings', 'Comment syntax, color and line width'],
+  ].map(([panel, label, title]) => [panel, toolbarButton(panelGroup, label, title, () => togglePanel(panel))]);
+  // The panel that was open stays open when another file is opened in this tab.
+  if (panelButtons.some(([panel]) => panel === localStorage.getItem('txted.panel'))) togglePanel(localStorage.getItem('txted.panel'));
 
+  // Left sidebar: file tree and outline.
+  const sidebarGroup = document.getElementById('toolbar-left');
+  const sidebarButtons = {};
+  const sidebar = createSidebar({
+    view,
+    file,
+    type: loaded.type,
+    getSyntax: () => commentSettings().syntax,
+    leave: disk.leave,
+    goTo,
+    onToggle(shown) {
+      for (const [name, button] of Object.entries(sidebarButtons)) button.classList.toggle('active', name === shown);
+    },
+  });
+  sidebarButtons.files = toolbarButton(sidebarGroup, 'Files', 'Files of this folder; unsaved work is kept when you switch', () => sidebar.toggle('files'));
+  sidebarButtons.outline = toolbarButton(sidebarGroup, 'Outline', 'Headings of this document, or of the whole paper for LaTeX', () => sidebar.toggle('outline'));
+  sidebarButtons[localStorage.getItem('txted.sidebar')]?.classList.add('active');
+
+  // Every edge between two areas can be dragged; the widths are kept in this browser.
+  const workspace = document.getElementById('workspace');
+  const onResize = () => view.requestMeasure();
+  resizablePanel({ handle: document.getElementById('sidebar-resizer'), area: workspace, side: 'left', variable: '--sidebar-width', key: 'txted.sidebar.width', initial: 250, limits: { min: 160, max: 600 }, onResize });
+  resizablePanel({ handle: document.getElementById('panel-resizer'), area: workspace, side: 'right', variable: '--panel-width', key: 'txted.panel.width', initial: 330, limits: { min: 240, max: 700 }, onResize });
+
+  createThemeSwitch(document.getElementById('theme-switch'), (theme) => {
+    view.dispatch({ effects: themeOfEditor.reconfigure(editorTheme[theme]) });
+  });
+
+  ready = true;
   showState();
   disk.watch();
   view.focus();
+  // Opened at a line (a jump from the PDF of another file of the project).
+  const startLine = Number(new URLSearchParams(location.search).get('line'));
+  if (startLine >= 1) goTo(file.path, startLine - 1);
 
   // For debugging from the browser console.
   window.txted = {
-    view, file, save: disk.save, reload: disk.reload,
+    view, file, preview, save: disk.save, reload: disk.reload,
     config: () => config,
     comments: () => view.state.field(commentField).comments,
   };

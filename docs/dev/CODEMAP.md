@@ -10,22 +10,46 @@ server/               Node built-ins only
   config.js           settings: defaults, validation, load, save
   files.js            read/write documents: encoding, line endings, conflict check
   history.js          version snapshots
+  drafts.js           unsaved text kept per document
+  dirs.js             folder listing for the file explorer
+  routes.js           what each API route does
   picker.js           system "Save as" dialog (macOS)
+  texroot.js          which file is the main LaTeX document of a file; what that document includes
+  texpaper.js         a LaTeX paper as a whole: comments and structure of every file, drafts included (Comments and Outline panels)
+  latex.js            LaTeX builds (latexmk) into <home>/build/, their errors, source <-> PDF lookups (synctex)
   errors.js           InvalidInput (400) and ConflictError (409)
   log.js              JSON-lines logger
 src/                  browser page, bundled by esbuild into dist/
   comments.js         pure: parse, list, format, validate comments (shared with the CLI)
   filetypes.js        pure: file extension -> file type (shared with the CLI)
-  textdiff.js         pure: smallest replacement between two texts
+  textdiff.js         pure: smallest replacement between two texts; line numbers across it
+  texproject.js       pure: \input/\include of a LaTeX text, "% !TEX" lines, TeX code that colors comments
+  texlog.js           pure: errors in a TeX log; the changed files that made latexmk build
+  synctex.js          pure: answers of the synctex command
+  locate.js           pure: rendered block <-> source line, which blocks to redraw, placeholder height
+  mdmath.js           pure: $...$ and $$...$$ rules for markdown-it
+  mdpreview.js        pure: Markdown text -> blocks {from, to, key, part, html}; html made on demand
   decorations.js      editor state: commentField = parsed comments + how they are drawn
   edits.js            editor state: which text a command targets, the change to make
   disk.js             save, save as, reload, conflict with the file on disk; I/O injected
+  unsaved.js          drafts: keep unsaved text on the server, offer it back, discard into history
+  outline.js          pure: headings of a Markdown or LaTeX document; the outline of a paper made of several files
+  paths.js            pure: path comparisons, sort orders and relative dates for the file tree
   api.js              fetch wrapper for the server's JSON API
   commands.js         user actions: popup, hints, keys, right-click (calls edits.js)
   popup.js            comment box (plain DOM)
   banners.js          messages under the toolbar
-  panels.js           side panel: comment list, history
+  panels.js           side panel: comment list (the whole paper for LaTeX), history
   settings.js         side panel: settings form
+  preview.js          preview pane: layouts, divider, redraw timing, jumps; talks to a previewer
+  mdview.js           Markdown previewer: draws the blocks near the visible area, maps clicks to source positions
+  texview.js          LaTeX previewer: asks for builds, lists errors, lookups through the server
+  pdfpages.js         the pages of a PDF drawn with pdf.js: which are drawn, zoom, a mark, the point under a click, following links
+  pdflinks.js         the links of a PDF page as clickable areas; where a link inside the document leads
+  sidebar.js          left sidebar: outline (the whole paper for LaTeX) and file tree
+  resize.js           draggable edges: pure width rule, drag handling, remembered panel widths
+  theme.js            light / dark: pure choice rule, the switch
+  editortheme.js      the editor's colors in the dark theme
   dom.js              element helper
   main.js             page entry: builds editor, toolbar, panels and wires them
   style.css           all styling; colors and fonts are CSS variables
@@ -34,18 +58,23 @@ test/*.test.js        unit tests, named after the module they cover (node --test
 test/helpers.js       temp dirs, editor state from marked text, stand-in view
 macos/make-app.sh     builds Txted.app for Finder "Open With"
 docs/                 comment-format.md (grammar), dev/ (this file, notes), plans/
-dist/                 build output, not tracked
+dist/                 build output, not tracked; built by `npm ci` (the prepare script)
+package.json          packages (all build-time), scripts, `files` = what an installed copy holds
+LICENSE               MIT
+package-lock.json     exact versions and checksums; `npm ci` installs exactly these
+.npmrc                engine-strict: npm refuses an unsupported Node
+.github/workflows/    check.yml: clean install, build, tests on macOS and Linux
 ```
 
 ## Layers
 
 | Layer | Files | Needs | Tested by |
 |---|---|---|---|
-| Pure text | `src/comments.js`, `filetypes.js`, `textdiff.js` | nothing | unit tests |
+| Pure text | `src/comments.js`, `filetypes.js`, `textdiff.js`, `locate.js`, `mdmath.js`, `mdpreview.js`, `outline.js`, `paths.js`, `texproject.js`, `texlog.js`, `synctex.js` | nothing (markdown-it and KaTeX run in Node) | unit tests |
 | Editor state | `src/decorations.js`, `edits.js` | CodeMirror state, no DOM | unit tests in plain Node |
-| Page logic | `src/disk.js`, `api.js` | editor state plus injected I/O (`io`, `fetch`) | unit tests with stand-ins |
-| Page shell | `src/commands.js`, `popup.js`, `banners.js`, `panels.js`, `settings.js`, `dom.js`, `main.js` | a browser | manual or scripted browser checks; no suite in the repository |
-| Server | `server/*.js` | Node | unit tests over real HTTP on a free port |
+| Page logic | `src/disk.js`, `unsaved.js`, `api.js` | editor state plus injected I/O (`io`, `fetch`) | unit tests with stand-ins |
+| Page shell | `src/commands.js`, `popup.js`, `banners.js`, `panels.js`, `settings.js`, `preview.js`, `mdview.js`, `texview.js`, `pdfpages.js`, `pdflinks.js`, `sidebar.js`, `resize.js`, `theme.js`, `editortheme.js`, `dom.js`, `main.js` | a browser; the pure rules exported by `preview.js`, `resize.js` and `theme.js` have unit tests | manual or scripted browser checks; no suite in the repository |
+| Server | `server/*.js` | Node; `latex.js` also TeX, through an injected process runner | unit tests over real HTTP on a free port; one test runs the real TeX tools and skips without them |
 | CLI | `bin/txted.js` | Node | `test/cli.test.js` runs it as a subprocess in a temp state folder |
 
 Put new logic in the lowest layer that can hold it: that is what makes it testable.
@@ -73,23 +102,57 @@ Put new logic in the lowest layer that can hold it: that is what makes it testab
 | `GET /open?path&token` | exchange token for cookie, redirect to the editor |
 | `GET /api/health` | liveness and pid (no cookie needed) |
 | every route | refused when the browser marks the request as coming from another page (`Origin`, `Sec-Fetch-Site`) or the `Host` is foreign |
-| `GET /api/file?path` | document text, line ending, mtime; snapshots the disk state |
-| `PUT /api/file?path` | save; 409 if the file changed on disk; bodies must be `application/json` |
+| `GET /api/file?path` | document text, line ending, mtime, and its draft if any; snapshots the disk state |
+| `PUT /api/file?path` | save; 409 if the file changed on disk; removes the draft; bodies must be `application/json` |
 | `GET /api/stat?path` | mtime only |
 | `POST /api/choose-save-path` | open the system save dialog, return the chosen path |
-| `GET`, `PUT /api/config` | read, validate and save settings |
+| `GET`, `PUT /api/config` | read (with the defaults), validate and save settings |
 | `GET /api/history?path`, `GET /api/history/item?path&id` | list and read snapshots |
+| `PUT /api/draft?path`, `DELETE /api/draft?path[&discard=1]` | keep or remove the unsaved text of a document; with `discard` it goes to history first |
+| `GET /api/dir?path` | sub-folders and documents of a folder, with modification times and a flag on files that have a draft |
+| `POST /api/latex/build?path` | build the main document of a LaTeX file from the files on disk: `{root, ok, errors, changed, pdf, ms, problem?}`; `pdf` is the version of the PDF now available, `changed` the source files whose change caused the build |
+| `GET /api/latex/pdf?path` | the built PDF (bytes, not JSON) |
+| `GET /api/latex/to-pdf?path&line` | where a source line is in the PDF: `{place: {page, x, y, width, height} or null}`, in PDF points from the top left |
+| `GET /api/latex/outline?path` | structure of every file of the paper: `{root, files: [{path, name, draft, headings, includes: [{path, line}]}]}`; the page puts it in reading order (`paperOutline`) |
+| `GET /api/latex/comments?path` | comments of every file of the paper, in reading order: `{root, files: [{path, name, draft, comments, problem?}]}`; unsaved drafts are read instead of the file |
+| `GET /api/latex/to-source?path&page&x&y` | which source line a place in the PDF comes from: `{source: {file, line} or null}` |
+
+## Adding a preview for another file type
+
+The preview pane (`src/preview.js`) knows nothing about Markdown. It drives a previewer, an object with six functions:
+
+| Function | Purpose |
+|---|---|
+| `update(text)` | redraw for this document text |
+| `positionAt(event)` | `{line, column}` in the source for a click, or null |
+| `commentAt(event)` | index of the comment clicked, or null |
+| `reveal(line)` | mark the part for a source line and bring it into view |
+| `topLine()` | source line shown at the top of the pane, or null |
+| `scrollToLine(line)` | put the part for a source line at the top of the pane |
+
+`src/mdview.js` is the Markdown one; `src/texview.js` is the LaTeX one.
+The LaTeX one differs in two ways that `preview.js` allows for: it sets `followsDisk` (it shows the saved files, so typing neither redraws nor scrolls it; `changedOnDisk()` then `update()` rebuild it), and its `positionAt` returns a promise whose answer may name another file (`{file, line, column}`).
+To add another, write a module with the same six functions and register it under its file type in `previewers` in `src/main.js`; the layout buttons then appear for that type.
+Keep its logic in pure modules as `mdpreview.js` and `locate.js` do, so that only the drawing needs a browser.
 
 ## Patterns
 
 - Pure core, thin shells: decisions are plain functions with tests; DOM and HTTP code only calls them.
 - Single source of truth: settings validated in `config.js`; document parsed in `decorations.js`.
 - Round-trip guarantee: a comment is written only if `parseComments(formatComment(...))` returns it unchanged.
-- State on disk lives under `~/.txted/` (`TXTED_HOME`): `config.json`, `server.json`, `server.log`, `history/`.
+- State on disk lives under `~/.txted/` (`TXTED_HOME`): `config.json`, `server.json`, `server.lock`, `server.log`, `history/`, `drafts/`, `build/` (one folder of LaTeX build files per main document).
+- View preferences live in the browser's `localStorage` (`txted.layout`, `txted.split`, `txted.sidebar`, `txted.sidebar.width`, `txted.files`, `txted.panel`, `txted.panel.width`, `txted.theme`, `txted.pdf.zoom`): they are per browser, not settings.
 
 ## Dependencies
 
 | Package | Use |
 |---|---|
 | `codemirror`, `@codemirror/*` | editor, Markdown mode, legacy `stex` mode for LaTeX |
-| `esbuild` (dev) | bundles `src/` into `dist/` |
+| `markdown-it` | Markdown parser for the preview |
+| `katex` | math typesetting for the preview; its fonts are inlined into `dist/app.css` |
+| `@lezer/highlight` | names of syntax elements, for the dark editor colors; already required by CodeMirror |
+| `pdfjs-dist` | draws the PDF in the LaTeX preview; its worker is built to `dist/pdf.worker.js` |
+| `esbuild` | bundles `src/` into `dist/` |
+
+All of them are `devDependencies`: the running program needs Node only.
+The table for users, with licenses, is in `README.md`; `test/dependencies.test.js` keeps it, `package.json`, the lock file and the imports in step.

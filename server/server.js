@@ -1,18 +1,13 @@
-// HTTP request handler: static page, JSON API, access control.
-// Uses Node built-ins only. Document, config and history logic live in their
-// own modules; this file only routes requests and turns errors into responses.
-// Listening on a port is start.js.
+// HTTP request handler: static page, access control, errors as responses.
+// Uses Node built-ins only. What each API route does is routes.js; listening
+// on a port is start.js.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { loadConfig, saveConfig, configFile } from './config.js';
-import { snapshot, listSnapshots, readSnapshot } from './history.js';
-import { readDocument, writeDocument, assertUnchanged, mtimeOf, decodeText, encodeText } from './files.js';
+import { createRoutes, documentPath, FileReply } from './routes.js';
 import { InvalidInput, ConflictError } from './errors.js';
-import { chooseSavePath } from './picker.js';
-import { fileType } from '../src/filetypes.js';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
@@ -23,6 +18,7 @@ const STATIC_FILES = {
   '/app.css': ['dist/app.css', 'text/css; charset=utf-8'],
   '/app.js.map': ['dist/app.js.map', 'application/json'],
   '/app.css.map': ['dist/app.css.map', 'application/json'],
+  '/pdf.worker.js': ['dist/pdf.worker.js', 'text/javascript; charset=utf-8'], // pdf.js reads PDFs in a worker
 };
 const MAX_BODY_BYTES = 50 * 1024 * 1024;
 
@@ -98,79 +94,17 @@ function checkCaller(req, port) {
   }
 }
 
-function documentPath(url) {
-  const filePath = url.searchParams.get('path');
-  if (!filePath || !path.isAbsolute(filePath)) throw new InvalidInput('query parameter "path" must be an absolute file path');
-  return path.normalize(filePath);
-}
-
-function checkSaveBody(body) {
-  const ok = body && typeof body === 'object' &&
-    typeof body.content === 'string' &&
-    (body.eol === '\n' || body.eol === '\r\n') &&
-    typeof body.bom === 'boolean' &&
-    (body.baseMtimeMs === null || typeof body.baseMtimeMs === 'number');
-  if (!ok) throw new InvalidInput('save request must be {content: string, eol: "\\n"|"\\r\\n", bom: boolean, baseMtimeMs: number|null}');
-}
-
 /**
  * Build the request handler.
  * @param {object} options
- * @param {string} options.home   state directory (config, history)
+ * @param {string} options.home   state directory (config, history, drafts)
  * @param {string} options.token  secret that authorises a browser
  * @param {object} options.log    logger from createLogger
  * @param {Function} [options.choosePath]  save dialog, replaceable in tests
+ * @param {object} [options.latex]  LaTeX build service, replaceable in tests
  */
-export function createApp({ home, token, log, choosePath = chooseSavePath }) {
-  const historyDir = path.join(home, 'history');
-
-  const api = {
-    'GET /api/file': (url) => {
-      const filePath = documentPath(url);
-      const { diskText, ...doc } = readDocument(filePath);
-      // Keep what is on disk before the user (or an agent) changes it further.
-      const snapshotId = doc.isNew ? null : snapshot(historyDir, filePath, diskText);
-      log.info('open', { path: filePath, bytes: Buffer.byteLength(diskText), snapshot: snapshotId });
-      return { path: filePath, type: fileType(filePath), ...doc };
-    },
-    'GET /api/stat': (url) => ({ mtimeMs: mtimeOf(documentPath(url)) }),
-    'PUT /api/file': async (url, req) => {
-      const filePath = documentPath(url);
-      const body = await readJsonBody(req);
-      checkSaveBody(body);
-      assertUnchanged(filePath, body.baseMtimeMs);
-      const diskText = encodeText(body.content, body.eol, body.bom);
-      // History first, so that neither text can be lost by this write: what
-      // the file holds now (a version the editor never loaded, or a file being
-      // replaced by Save as), then the new text.
-      const existing = readDocument(filePath);
-      if (!existing.isNew) snapshot(historyDir, filePath, existing.diskText);
-      const snapshotId = snapshot(historyDir, filePath, diskText);
-      const mtimeMs = writeDocument(filePath, diskText);
-      log.info('save', { path: filePath, bytes: Buffer.byteLength(diskText), snapshot: snapshotId });
-      return { mtimeMs };
-    },
-    // Opens the system save dialog and waits for the user's choice.
-    'POST /api/choose-save-path': async (url, req) => {
-      const body = await readJsonBody(req);
-      if (typeof body?.path !== 'string' || !path.isAbsolute(body.path)) {
-        throw new InvalidInput('request must be {path: absolute path of the open document}');
-      }
-      return choosePath(body.path);
-    },
-    'GET /api/config': () => ({ config: loadConfig(home), file: configFile(home) }),
-    'PUT /api/config': async (url, req) => {
-      const config = await readJsonBody(req);
-      saveConfig(home, config);
-      log.info('config-saved', {});
-      return { config };
-    },
-    'GET /api/history': (url) => ({ snapshots: listSnapshots(historyDir, documentPath(url)) }),
-    'GET /api/history/item': (url) => {
-      const diskText = readSnapshot(historyDir, documentPath(url), url.searchParams.get('id'));
-      return { content: decodeText(diskText).content };
-    },
-  };
+export function createApp({ home, token, log, choosePath, latex }) {
+  const api = createRoutes({ home, log, choosePath, latex });
 
   async function route(req, res) {
     const url = new URL(req.url, 'http://127.0.0.1');
@@ -195,7 +129,12 @@ export function createApp({ home, token, log, choosePath = chooseSavePath }) {
     if (!sameToken(cookieValue(req, `txted_${port}`), token)) {
       throw new HttpError(403, 'not authorised: open files with the txted command');
     }
-    return sendJson(res, 200, await handler(url, req));
+    const reply = await handler(url, () => readJsonBody(req));
+    if (reply instanceof FileReply) {
+      res.writeHead(200, { 'Content-Type': reply.contentType, 'Cache-Control': 'no-store' });
+      return res.end(fs.readFileSync(reply.file));
+    }
+    return sendJson(res, 200, reply);
   }
 
   return async function handle(req, res) {

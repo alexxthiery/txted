@@ -2,30 +2,45 @@
   "name": "txted",
   "version": "0.1.0",
   "description": "Small Markdown/LaTeX editor with inline, agent-readable comments",
+  "license": "MIT",
   "type": "module",
   "private": true,
   "bin": {
     "txted": "bin/txted.js"
   },
+  "files": [
+    "bin/",
+    "server/",
+    "src/",
+    "public/",
+    "dist/",
+    "macos/",
+    "docs/comment-format.md"
+  ],
   "scripts": {
-    "build": "esbuild src/main.js --bundle --format=esm --sourcemap --outfile=dist/app.js",
-    "dev": "esbuild src/main.js --bundle --format=esm --sourcemap --outfile=dist/app.js --watch",
+    "build": "npm run build:page && npm run build:pdf-worker",
+    "build:page": "esbuild src/main.js --bundle --format=esm --sourcemap --outfile=dist/app.js --loader:.woff2=dataurl --loader:.woff=empty --loader:.ttf=empty",
+    "build:pdf-worker": "esbuild node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs --bundle --format=esm --outfile=dist/pdf.worker.js --log-level=warning",
+    "dev": "npm run build:pdf-worker && npm run build:page -- --watch",
+    "prepare": "npm run build",
     "test": "node --test \"test/*.test.js\"",
     "check": "npm run build && npm test"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.13"
   },
-  "dependencies": {
+  "devDependencies": {
     "@codemirror/commands": "^6.11.2",
     "@codemirror/lang-markdown": "^6.5.2",
     "@codemirror/language": "^6.13.1",
     "@codemirror/legacy-modes": "^6.5.5",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.2",
-    "codemirror": "^6.0.2"
-  },
-  "devDependencies": {
-    "esbuild": "^0.28.2"
+    "@lezer/highlight": "^1.2.5",
+    "codemirror": "^6.0.2",
+    "esbuild": "^0.28.2",
+    "katex": "^0.19.1",
+    "markdown-it": "^15.0.3",
+    "pdfjs-dist": "^6.5.438"
   }
 }

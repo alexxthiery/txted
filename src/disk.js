@@ -10,6 +10,7 @@ import { isolateHistory } from '@codemirror/commands';
 import { api } from './api.js';
 import { showBanner, clearBanner, showError } from './banners.js';
 import { changedRange } from './textdiff.js';
+import { createDraftKeeper } from './unsaved.js';
 
 const POLL_MS = 1000;
 
@@ -21,12 +22,14 @@ const browserIo = {
   prompt: (message, value) => window.prompt(message, value),
   confirm: (message) => window.confirm(message),
   openFile: (path) => { location.search = `?path=${encodeURIComponent(path)}`; },
+  /** Run `run` after `ms`; returns a function that cancels it. */
+  later: (run, ms) => { const id = setTimeout(run, ms); return () => clearTimeout(id); },
 };
 
 /**
  * @param {object} options
  * @param {{state: object, dispatch: Function}} options.view  the editor
- * @param {object} options.loaded      response of GET /api/file for the open document
+ * @param {object} options.loaded      response of GET /api/file for the open document (with its draft, if any)
  * @param {() => void} options.onChange  called when the saved state changed (after save, reload, ...)
  * @param {typeof browserIo} [options.io]  replaced in tests
  */
@@ -54,6 +57,9 @@ export function createDiskSync({ view, loaded, onChange, io = browserIo }) {
     if (change) view.dispatch({ changes: change, annotations: isolateHistory.of('full') });
   }
 
+  // Unsaved text is kept as a draft on the server (unsaved.js).
+  const drafts = createDraftKeeper({ view, file, io, replaceText, onChange: () => onChange() });
+
   async function save() {
     if (saving) return;
     saving = true;
@@ -64,6 +70,7 @@ export function createDiskSync({ view, loaded, onChange, io = browserIo }) {
       });
       file.baseMtimeMs = mtimeMs;
       file.savedDoc = doc;
+      drafts.settled();
       for (const banner of ['conflict', 'restored', 'deleted', 'eol', 'unreadable']) io.clearBanner(banner);
       onChange();
     } catch (error) {
@@ -113,6 +120,7 @@ export function createDiskSync({ view, loaded, onChange, io = browserIo }) {
         const existing = await io.api('GET', '/api/stat', { path: target });
         await io.api('PUT', '/api/file', { path: target }, { ...body, baseMtimeMs: existing.mtimeMs });
       }
+      await drafts.drop(); // the unsaved text now lives in the new file; the original has nothing pending
     } catch (error) {
       return io.showError(`Save as failed, nothing was written: ${error.message}`);
     } finally {
@@ -130,6 +138,11 @@ export function createDiskSync({ view, loaded, onChange, io = browserIo }) {
   async function reload({ unlessEdited = false } = {}) {
     const disk = await io.api('GET', '/api/file', { path: file.path });
     if (unlessEdited && isDirty()) return showConflict();
+    if (isDirty()) { // the user chose the disk version over their edits: those go to history, not nowhere
+      await drafts.flush();
+      await drafts.discard();
+    }
+    drafts.settled();
     io.clearBanner('conflict');
     io.clearBanner('unreadable');
     unreadableMtimeMs = undefined;
@@ -193,13 +206,26 @@ export function createDiskSync({ view, loaded, onChange, io = browserIo }) {
     }
   }
 
-  /** Start following the file on disk, and warn before the tab closes with unsaved text. Browser only. */
+  /**
+   * Make it safe to leave this document (open another file in this tab).
+   * @returns {Promise<boolean>} false when unsaved text could not be kept
+   */
+  async function leave() {
+    await drafts.flush();
+    return drafts.safe();
+  }
+
+  /** Start following the file on disk, and warn before the tab closes with text that is not kept anywhere. Browser only. */
   function watch() {
     setInterval(() => { if (!document.hidden) checkDisk(); }, POLL_MS);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDisk(); });
-    window.addEventListener('beforeunload', (event) => { if (isDirty()) event.preventDefault(); });
+    document.addEventListener('visibilitychange', () => (document.hidden ? drafts.flush() : checkDisk()));
+    window.addEventListener('beforeunload', (event) => { if (!drafts.safe()) event.preventDefault(); });
   }
 
   warnMixedEol(loaded);
-  return { file, isDirty, save, saveAs, reload, replaceText, checkDisk, watch };
+  drafts.offer(loaded.draft, loaded);
+  return {
+    file, isDirty, save, saveAs, reload, replaceText, checkDisk, watch, leave,
+    documentChanged: drafts.documentChanged, flushDraft: drafts.flush, safeToLeave: drafts.safe,
+  };
 }

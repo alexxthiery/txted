@@ -41,10 +41,10 @@ export function removeCommentFrom(view, comment) {
   if (problem) hint(problem);
 }
 
-/** Open the popup on an existing comment. */
-function editComment(view, comment) {
+/** Open the popup on an existing comment, at `anchor` (by default where the comment is in the editor). */
+export function editComment(view, comment, anchor = popupAnchor(view, comment.textTo)) {
   openPopup({
-    anchor: popupAnchor(view, comment.textTo),
+    anchor,
     body: comment.body,
     onSubmit: (body) => apply(view, changeComment(view.state, comment, body)),
     onRemove: () => removeCommentFrom(view, comment),
@@ -102,7 +102,7 @@ function commentOnRightClick(event, view) {
 /** Editor extension: shortcuts from the config, chip clicks, right-click on a selection. */
 export function commentCommands(keys) {
   return [
-    chipClick.of(editComment),
+    chipClick.of((view, comment) => editComment(view, comment)),
     EditorView.domEventHandlers({ contextmenu: commentOnRightClick }),
     Prec.high(keymap.of([
       { key: keys.comment, preventDefault: true, run: commentCommand },

@@ -12,6 +12,7 @@ test('defaults are valid and write the documented comment syntax', () => {
   assert.equal(formatComment('some text', 'tighten', config.syntax.md), '{{ some text [[tighten]] }}');
   assert.equal(formatComment('some text', 'tighten', config.syntax.tex), '\\cmt{some text}{tighten}');
   assert.match(config.color, /^#[0-9a-f]{6}$/);
+  assert.deepEqual(config.lineWidth, { source: 105, preview: 72 });
 });
 
 test('every invalid setting is rejected with a message naming its key', () => {
@@ -29,6 +30,13 @@ test('every invalid setting is rejected with a message naming its key', () => {
     [(c) => { c.color = 'red'; }, /config\.color must be a hex color like #d9a400 \(got "red"\)/],
     [(c) => { c.color = '#12'; }, /config\.color must be a hex color/],
     [(c) => { delete c.color; }, /config\.color is missing/],
+    // Line widths are numbers of characters; a typo must not give a one-word-wide or endless line.
+    [(c) => { c.lineWidth.preview = 5; }, /config\.lineWidth\.preview must be a whole number from 30 to 300 \(got 5\)/],
+    [(c) => { c.lineWidth.source = 1000; }, /config\.lineWidth\.source must be a whole number from 30 to 300/],
+    [(c) => { c.lineWidth.source = 80.5; }, /config\.lineWidth\.source must be a whole number/],
+    [(c) => { c.lineWidth.preview = '72'; }, /config\.lineWidth\.preview must be a whole number/],
+    [(c) => { delete c.lineWidth.preview; }, /config\.lineWidth\.preview is missing/],
+    [(c) => { c.lineWidth.columns = 2; }, /config\.lineWidth\.columns is not a known setting/],
     // Each of these would make CodeMirror throw, or never fire, in the page.
     [(c) => { c.keys.comment = 'Cmd K'; }, /config\.keys\.comment must be a shortcut like Mod-k/],
     [(c) => { c.keys.comment = 'Cmd+K'; }, /config\.keys\.comment must be a shortcut like Mod-k .*\(got "Cmd\+K"\)/],
@@ -88,6 +96,7 @@ test('saveConfig: what is saved is what is loaded; an invalid config writes noth
   const config = defaultConfig();
   config.syntax.md = { open: '<<', mid: '||', close: '>>', balanced: false };
   config.color = '#00aa55';
+  config.lineWidth = { source: 90, preview: 60 };
   config.keys.comment = 'Mod-Shift-m';
   saveConfig(home, config);
   assert.deepEqual(loadConfig(home), config);

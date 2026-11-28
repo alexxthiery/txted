@@ -8,15 +8,24 @@
 </head>
 <body>
   <header id="toolbar">
+    <span id="toolbar-left" class="toolbar-group"></span>
     <span id="file-name"></span>
     <span id="file-path"></span>
     <span id="file-state"></span>
     <span id="toolbar-buttons"></span>
+    <button id="theme-switch" aria-label="Switch between the light and the dark theme"></button>
   </header>
   <div id="banners"></div>
   <main id="workspace">
-    <div id="editor"></div>
+    <aside id="sidebar" hidden></aside>
+    <div id="sidebar-resizer" class="resizer" title="Drag to resize. Double-click to reset."></div>
+    <div id="panes">
+      <div id="editor"></div>
+      <div id="divider" title="Drag to resize. Double-click for an even split."></div>
+      <section id="preview"></section>
+    </div>
     <aside id="panel" hidden></aside>
+    <div id="panel-resizer" class="resizer" title="Drag to resize. Double-click to reset."></div>
   </main>
   <script type="module" src="/app.js"></script>
 </body>

@@ -1,0 +1,72 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { includesOf, magicRoot, magicProgram, isRootDocument, pretexFor } from '../src/texproject.js';
+import { TEX } from './helpers.js';
+
+test('includesOf lists the files a LaTeX text pulls in, with the extension TeX would add', () => {
+  const text = [
+    '\\input{preamble}',
+    '\\include{sections/intro}  \\input {sections/method.tex}',
+    '\\subfile{chapters/one}',
+    '\\bibliography{refs,extra/more}',
+    '\\addbibresource{lit.bib}',
+  ].join('\n');
+  assert.deepEqual(includesOf(text), [
+    { kind: 'input', file: 'preamble.tex', line: 0 },
+    { kind: 'include', file: 'sections/intro.tex', line: 1 },
+    { kind: 'input', file: 'sections/method.tex', line: 1 },
+    { kind: 'input', file: 'chapters/one.tex', line: 2 },
+    { kind: 'bib', file: 'refs.bib', line: 3 },
+    { kind: 'bib', file: 'extra/more.bib', line: 3 },
+    { kind: 'bib', file: 'lit.bib', line: 4 },
+  ]);
+});
+
+test('includesOf ignores commented-out lines and commands that only start the same way', () => {
+  // A prefix match would take \includegraphics for \include and send the
+  // search for the main file after a picture.
+  const text = [
+    '% \\input{old}',
+    'Growth of 50\\% \\input{kept} % \\input{dropped}',
+    '\\includegraphics[width=3cm]{figures/plot}',
+    '\\includeonly{sections/intro}',
+    '\\inputencoding{utf8}',
+  ].join('\n');
+  assert.deepEqual(includesOf(text), [{ kind: 'input', file: 'kept.tex', line: 1 }]);
+});
+
+test('magicRoot reads "% !TEX root" near the top of the file, and only there', () => {
+  assert.equal(magicRoot('% !TEX root = ../main.tex\n\\section{A}'), '../main.tex');
+  assert.equal(magicRoot('%!TeX root=thesis main.tex  \ntext'), 'thesis main.tex');
+  assert.equal(magicRoot('\\section{A}\ntext'), null);
+  // Further down it is prose about the convention, not a directive.
+  assert.equal(magicRoot(`${'line\n'.repeat(30)}% !TEX root = main.tex\n`), null);
+});
+
+test('magicProgram reads the engine a file asks for, and nothing else', () => {
+  assert.equal(magicProgram('% !TEX program = xelatex\n'), 'xelatex');
+  assert.equal(magicProgram('% !TeX TS-program = lualatex\n'), 'lualatex');
+  assert.equal(magicProgram('% !TEX program = rm -rf\n'), null);
+  assert.equal(magicProgram('\\documentclass{article}'), null);
+});
+
+test('isRootDocument: a file is a main document when \\documentclass is not commented out', () => {
+  assert.equal(isRootDocument('% notes\n\\documentclass[11pt]{article}\n'), true);
+  assert.equal(isRootDocument('% \\documentclass{article}\n\\section{A}'), false);
+  assert.equal(isRootDocument('We discuss the \\textbackslash documentclass line.'), false);
+});
+
+test('pretexFor colors comments in the PDF without the document defining the macro', () => {
+  const pretex = pretexFor(TEX, '#d9a400');
+  // \providecommand first: \renewcommand alone fails when the document never defined \cmt.
+  assert.match(pretex, /\\providecommand\{\\cmt\}\[2\]\{#1\}\\renewcommand\{\\cmt\}\[2\]\{/);
+  assert.match(pretex, /\\color\[rgb\]\{0\.851,0\.643,0\.000\}\\fi#1/, 'rgb is the one color model every color package knows');
+  assert.match(pretex, /\\AtBeginDocument\{/, 'defined at \\begin{document}, after the document\'s own definition');
+});
+
+test('pretexFor adds nothing when the comment syntax is not a two-argument macro', () => {
+  // Defining a macro for some other syntax would change what the document prints.
+  assert.equal(pretexFor({ open: '<<', mid: '|', close: '>>', balanced: true }, '#d9a400'), '');
+  assert.equal(pretexFor({ open: '\\note{', mid: '}[', close: ']', balanced: true }, '#d9a400'), '');
+  assert.match(pretexFor({ open: '\\todo{', mid: '}{', close: '}', balanced: true }, '#3B82F6'), /\\renewcommand\{\\todo\}\[2\].*\{0\.231,0\.510,0\.965\}/);
+});

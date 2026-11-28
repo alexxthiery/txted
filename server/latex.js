@@ -1,0 +1,179 @@
+// LaTeX builds for the preview: runs latexmk on the main document of a file,
+// keeps every build file under the state folder, reports the errors, and
+// answers lookups between a source line and a place in the PDF (synctex).
+// Node built-ins only. Text rules are in src/tex*.js and src/synctex.js.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { findProject } from './texroot.js';
+import { loadConfig } from './config.js';
+import { magicProgram, pretexFor } from '../src/texproject.js';
+import { parseLog, changedSources } from '../src/texlog.js';
+import { parseView, parseEdit } from '../src/synctex.js';
+
+// Where TeX is usually installed. A server started from Finder has a bare PATH.
+const TEX_FOLDERS = ['/Library/TeX/texbin', '/usr/local/bin', '/opt/homebrew/bin', '/usr/bin'];
+const ENGINE_FLAG = { pdflatex: '-pdf', xelatex: '-pdfxe', lualatex: '-pdflua' };
+const BUILD_TIMEOUT_MS = 120_000;
+const LOOKUP_TIMEOUT_MS = 5_000;
+const MAX_OUTPUT_CHARS = 200_000;
+
+/** The folders searched for TeX programs: the user's PATH, then the usual places. */
+export function searchPath(env = process.env) {
+  return [...new Set([...(env.PATH ?? '').split(':').filter(Boolean), ...TEX_FOLDERS])].join(':');
+}
+
+/** Absolute path of the program `name` in the folders of `folders` ("a:b:c"), or null. */
+export function findTool(name, folders) {
+  for (const folder of folders.split(':')) {
+    const candidate = path.join(folder, name);
+    try {
+      fs.accessSync(candidate, fs.constants.X_OK);
+      if (fs.statSync(candidate).isFile()) return candidate;
+    } catch {
+      // not in this folder, or not runnable: try the next one
+    }
+  }
+  return null;
+}
+
+/** Run a program without a shell. Resolves with its exit code and output; a run over `timeoutMs` is killed. */
+function runProcess(command, args, { cwd, env, timeoutMs }) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let timedOut = false;
+    const keep = (chunk) => { if (stdout.length < MAX_OUTPUT_CHARS) stdout += chunk; };
+    child.stdout.on('data', keep);
+    child.stderr.on('data', keep);
+    const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, timeoutMs);
+    child.on('error', (error) => { clearTimeout(timer); reject(error); });
+    child.on('close', (code) => { clearTimeout(timer); resolve({ code, stdout, timedOut }); });
+  });
+}
+
+/** Folder that holds the build files (.aux, .log, .pdf, ...) of the main document `root`. */
+export function buildFolder(home, root) {
+  return path.join(home, 'build', crypto.createHash('sha256').update(root).digest('hex').slice(0, 16));
+}
+
+const mtimeOrNull = (file) => (fs.existsSync(file) ? fs.statSync(file).mtimeMs : null);
+const lastLines = (text, count) => text.split(/\r?\n/).filter((line) => line.trim()).slice(-count).join('\n');
+
+/**
+ * @param {object} options
+ * @param {string} options.home  state directory; builds go to <home>/build/
+ * @param {object} options.log   logger from createLogger
+ * @param {Function} [options.run]    process runner, replaceable in tests
+ * @param {Function} [options.tools]  (name, folders) => path of a program or null, replaceable in tests
+ */
+export function createLatex({ home, log, run = runProcess, tools = findTool }) {
+  const queues = new Map(); // main file -> {running, waiting}: builds in progress
+
+  /** Paths that belong to the main document of `filePath`. */
+  function placesOf(filePath) {
+    const project = findProject(filePath);
+    const folder = buildFolder(home, project.root);
+    const stem = path.basename(project.root).replace(/\.tex$/, '');
+    return { project, folder, rootDir: path.dirname(project.root), pdf: path.join(folder, `${stem}.pdf`), logFile: path.join(folder, `${stem}.log`) };
+  }
+
+  async function compile({ project, folder, rootDir, pdf, logFile }) {
+    const { root } = project;
+    const folders = searchPath();
+    const latexmk = tools('latexmk', folders);
+    if (!latexmk) {
+      return { root, ok: false, errors: [], changed: [], pdf: mtimeOrNull(pdf), ms: 0, problem: 'latexmk was not found. The LaTeX preview needs a TeX installation (TeX Live or MacTeX).' };
+    }
+    fs.mkdirSync(folder, { recursive: true });
+    // TeX writes an .aux file per \include, in the same sub-folder, and does not create folders.
+    for (const sub of project.auxFolders) fs.mkdirSync(path.join(folder, sub), { recursive: true });
+
+    // A latexmkrc that sets the output mode is the project's own choice of engine.
+    const ownSetup = ['latexmkrc', '.latexmkrc'].some((name) => {
+      const file = path.join(rootDir, name);
+      return fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('$pdf_mode');
+    });
+    const config = loadConfig(home);
+    const pretex = pretexFor(config.syntax.tex, config.color);
+    const args = [
+      ...(ownSetup ? [] : [ENGINE_FLAG[magicProgram(fs.readFileSync(root, 'utf8')) ?? 'pdflatex']]),
+      '-synctex=1', '-interaction=nonstopmode', '-file-line-error', `-outdir=${folder}`,
+      ...(pretex ? [`-usepretex=${pretex}`] : []),
+      path.basename(root),
+    ];
+    const started = Date.now();
+    // max_print_line: TeX wraps log lines at 79 characters otherwise, cutting file names in two.
+    const { code, stdout, timedOut } = await run(latexmk, args, { cwd: rootDir, env: { ...process.env, PATH: folders, max_print_line: '10000' }, timeoutMs: BUILD_TIMEOUT_MS });
+    const ms = Date.now() - started;
+
+    const errors = timedOut || !fs.existsSync(logFile) ? [] :
+      parseLog(fs.readFileSync(logFile, 'utf8')).map((error) => ({ ...error, file: path.resolve(rootDir, error.file) }));
+    const result = { root, ok: code === 0, errors, changed: changedSources(stdout), pdf: mtimeOrNull(pdf), ms };
+    if (timedOut) result.problem = `the build took longer than ${BUILD_TIMEOUT_MS / 1000} s and was stopped`;
+    else if (code !== 0 && errors.length === 0) result.problem = `the build failed. latexmk said:\n${lastLines(stdout, 6)}`;
+    log.info('latex-build', { root, ok: result.ok, errors: errors.length, ms });
+    return result;
+  }
+
+  /**
+   * Build the main document of `filePath` from the files on disk.
+   * One build at a time per document; requests made during a build share the next one.
+   * @returns {Promise<{root: string, ok: boolean, errors: object[], changed: string[], pdf: number|null, ms: number, problem?: string}>}
+   *   `changed`: the source files whose change caused this build (empty when nothing had to be built);
+   *   `pdf`: version (modification time) of the PDF now available, or null if there is none;
+   *   `problem`: a failure that is not an error in the document.
+   */
+  function build(filePath) {
+    const places = placesOf(filePath);
+    const queue = queues.get(places.project.root) ?? { running: null, waiting: null };
+    queues.set(places.project.root, queue);
+    const launch = () => {
+      queue.running = compile(placesOf(filePath)).finally(() => { queue.running = null; });
+      return queue.running;
+    };
+    if (!queue.running && !queue.waiting) return launch();
+    queue.waiting ??= (queue.running ?? Promise.resolve()).catch(() => {}).then(() => { queue.waiting = null; return launch(); });
+    return queue.waiting;
+  }
+
+  /** The built PDF of the main document of `filePath` (it may not exist yet). */
+  const pdfFile = (filePath) => placesOf(filePath).pdf;
+
+  async function lookup(places, args) {
+    const synctex = tools('synctex', searchPath());
+    if (!synctex || !fs.existsSync(places.pdf)) return null;
+    return (await run(synctex, args, { cwd: places.rootDir, env: process.env, timeoutMs: LOOKUP_TIMEOUT_MS })).stdout;
+  }
+
+  /**
+   * Where a source line (1-based) is in the PDF, or null when unknown.
+   * @returns {Promise<{page: number, x: number, y: number, width: number, height: number} | null>}
+   */
+  async function toPdf(filePath, line) {
+    const places = placesOf(filePath);
+    // Named relative to the folder TeX ran in: that is how the names were recorded.
+    const output = await lookup(places, ['view', '-i', `${line}:0:${path.relative(places.rootDir, filePath)}`, '-o', places.pdf]);
+    return output === null ? null : parseView(output);
+  }
+
+  /**
+   * Which source line a place in the PDF comes from, or null when it is not a file of the project.
+   * @returns {Promise<{file: string, line: number} | null>}
+   */
+  async function toSource(filePath, page, x, y) {
+    const places = placesOf(filePath);
+    const output = await lookup(places, ['edit', '-o', `${page}:${x}:${y}:${places.pdf}`]);
+    const found = output === null ? null : parseEdit(output);
+    if (!found || !fs.existsSync(found.file)) return null;
+    // TeX recorded the folder with links resolved; answer in the spelling the editor uses.
+    const relative = path.relative(fs.realpathSync(places.rootDir), fs.realpathSync(found.file));
+    const file = path.join(places.rootDir, relative);
+    const generated = fs.realpathSync(found.file).startsWith(fs.realpathSync(places.folder) + path.sep);
+    return generated ? null : { file, line: found.line };
+  }
+
+  return { build, pdfFile, toPdf, toSource };
+}

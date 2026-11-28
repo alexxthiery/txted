@@ -1,0 +1,215 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createLatex, buildFolder, findTool, searchPath } from '../server/latex.js';
+import { tempDir } from './helpers.js';
+
+const MAIN = '\\documentclass{article}\n\\begin{document}\n';
+const log = { info() {}, error() {}, debug() {} };
+
+function project(t, files) {
+  const dir = tempDir(t);
+  for (const [name, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    fs.writeFileSync(path.join(dir, name), text);
+  }
+  return dir;
+}
+
+/** Stand-in for the process runner: records calls and plays `script(call)` instead of TeX. */
+function fakeRun(script = () => ({ code: 0, stdout: '' })) {
+  const calls = [];
+  const run = async (command, args, options) => {
+    const call = { command, args, cwd: options.cwd, env: options.env, outdir: args.find((a) => a.startsWith('-outdir='))?.slice(8) };
+    calls.push(call);
+    return { stdout: '', timedOut: false, ...(await script(call)) };
+  };
+  return { run, calls };
+}
+const tools = (name) => `/tex/bin/${name}`;
+
+test('a build runs latexmk on the main file, in its folder, with every build file under the state folder', async (t) => {
+  const dir = project(t, { 'main.tex': `${MAIN}\\include{sections/intro}\\end{document}`, 'sections/intro.tex': 'Intro' });
+  const home = tempDir(t);
+  const { run, calls } = fakeRun((call) => {
+    // TeX cannot create this folder itself: without it \include stops the build.
+    assert.ok(fs.statSync(path.join(call.outdir, 'sections')).isDirectory(), 'the folder for sections/intro.aux must exist before TeX runs');
+    fs.writeFileSync(path.join(call.outdir, 'main.pdf'), '%PDF');
+    return { code: 0, stdout: "Category 'changed_user':\n  sections/intro.tex\n\n" };
+  });
+  const result = await createLatex({ home, log, run, tools }).build(path.join(dir, 'sections/intro.tex'));
+
+  assert.equal(calls.length, 1);
+  const [{ command, args, cwd, outdir, env }] = calls;
+  assert.equal(command, '/tex/bin/latexmk');
+  assert.equal(cwd, dir);
+  assert.equal(outdir, buildFolder(home, path.join(dir, 'main.tex')));
+  assert.ok(outdir.startsWith(path.join(home, 'build') + path.sep), 'nothing is written next to the document');
+  assert.deepEqual(args.filter((a) => !a.startsWith('-outdir=') && !a.startsWith('-usepretex=')), ['-pdf', '-synctex=1', '-interaction=nonstopmode', '-file-line-error', 'main.tex']);
+  assert.ok(!args.join(' ').includes('shell-escape'), 'a document must not be able to run commands');
+  assert.match(args.find((a) => a.startsWith('-usepretex=')), /\\renewcommand\{\\cmt\}/);
+  assert.equal(env.max_print_line, '10000', 'TeX wraps log lines at 79 characters otherwise, cutting file names in two');
+  assert.equal(result.ok, true);
+  assert.equal(result.root, path.join(dir, 'main.tex'));
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(result.changed, ['sections/intro.tex'], 'which files made it build, so the page can say why');
+  assert.equal(result.pdf, fs.statSync(path.join(outdir, 'main.pdf')).mtimeMs);
+});
+
+test('the engine is pdflatex unless the document or a latexmkrc says otherwise', async (t) => {
+  const home = tempDir(t);
+  const engineArgs = async (files) => {
+    const { run, calls } = fakeRun();
+    await createLatex({ home, log, run, tools }).build(path.join(project(t, files), 'main.tex'));
+    return calls[0].args.filter((a) => /^-pdf/.test(a));
+  };
+  assert.deepEqual(await engineArgs({ 'main.tex': MAIN }), ['-pdf']);
+  assert.deepEqual(await engineArgs({ 'main.tex': `% !TEX program = xelatex\n${MAIN}` }), ['-pdfxe']);
+  // The project's own latexmk setup chooses the engine: a flag here would override it.
+  assert.deepEqual(await engineArgs({ 'main.tex': MAIN, 'latexmkrc': '$pdf_mode = 4;\n' }), []);
+  // A latexmkrc about something else leaves the default, which without a flag would be DVI.
+  assert.deepEqual(await engineArgs({ 'main.tex': MAIN, '.latexmkrc': '$bibtex_use = 2;\n' }), ['-pdf']);
+});
+
+test('errors come back with absolute file paths, and a failed build is not ok', async (t) => {
+  const dir = project(t, { 'main.tex': `${MAIN}\\input{sections/two}\\end{document}`, 'sections/two.tex': '\\oops' });
+  const { run } = fakeRun((call) => {
+    fs.writeFileSync(path.join(call.outdir, 'main.log'), './sections/two.tex:1: Undefined control sequence.\nl.1 \\oops\n\n');
+    return { code: 12 };
+  });
+  const result = await createLatex({ home: tempDir(t), log, run, tools }).build(path.join(dir, 'main.tex'));
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.errors, [{ file: path.join(dir, 'sections/two.tex'), line: 1, message: 'Undefined control sequence.', context: '\\oops' }]);
+  assert.equal(result.pdf, null);
+  assert.equal(result.problem, undefined);
+});
+
+test('a failure that left no error in the log is reported with what latexmk said', async (t) => {
+  const dir = project(t, { 'main.tex': MAIN });
+  const { run } = fakeRun(() => ({ code: 10, stdout: 'Latexmk: applying rule\nLatexmk: Errors, so I did not complete making targets\nbibtex: could not open style file\n' }));
+  const result = await createLatex({ home: tempDir(t), log, run, tools }).build(path.join(dir, 'main.tex'));
+  assert.equal(result.ok, false);
+  assert.match(result.problem, /bibtex: could not open style file/);
+});
+
+test('without TeX the build says what is missing and runs nothing', async (t) => {
+  const dir = project(t, { 'main.tex': MAIN });
+  const { run, calls } = fakeRun();
+  const result = await createLatex({ home: tempDir(t), log, run, tools: () => null }).build(path.join(dir, 'main.tex'));
+  assert.equal(result.ok, false);
+  assert.match(result.problem, /latexmk was not found/);
+  assert.match(result.problem, /TeX Live|MacTeX/);
+  assert.equal(calls.length, 0);
+});
+
+test('a build that takes too long is stopped and reported', async (t) => {
+  const dir = project(t, { 'main.tex': MAIN });
+  const { run } = fakeRun(() => ({ code: null, timedOut: true }));
+  const result = await createLatex({ home: tempDir(t), log, run, tools }).build(path.join(dir, 'main.tex'));
+  assert.equal(result.ok, false);
+  assert.match(result.problem, /took longer than \d+ s/);
+});
+
+test('one build at a time per document: requests made meanwhile share a single following build', async (t) => {
+  // Two latexmk runs in the same folder corrupt each other's files; and five
+  // saves in a row must not queue five builds.
+  const dir = project(t, { 'main.tex': `${MAIN}\\input{a}\\end{document}`, 'a.tex': 'a' });
+  let running = 0;
+  let release;
+  const { run, calls } = fakeRun(async () => {
+    assert.equal(++running, 1, 'two builds ran at the same time');
+    await new Promise((resolve) => { release = resolve; });
+    running--;
+    return { code: 0 };
+  });
+  const latex = createLatex({ home: tempDir(t), log, run, tools });
+  const first = latex.build(path.join(dir, 'main.tex'));
+  await new Promise((resolve) => setImmediate(resolve));
+  const later = [latex.build(path.join(dir, 'a.tex')), latex.build(path.join(dir, 'main.tex')), latex.build(path.join(dir, 'a.tex'))];
+  release();
+  await first;
+  await new Promise((resolve) => setImmediate(resolve));
+  release();
+  const results = await Promise.all(later);
+  assert.equal(calls.length, 2);
+  assert.ok(results.every((result) => result === results[0]));
+});
+
+test('lookups ask synctex with the built PDF and translate its answers', async (t) => {
+  const dir = project(t, { 'main.tex': `${MAIN}\\input{sections/one}\\end{document}`, 'sections/one.tex': 'One' });
+  const home = tempDir(t);
+  const pdf = path.join(buildFolder(home, path.join(dir, 'main.tex')), 'main.pdf');
+  const real = fs.realpathSync(dir);
+  const { run, calls } = fakeRun((call) => {
+    if (call.command.endsWith('latexmk')) { fs.writeFileSync(pdf, '%PDF'); return { code: 0 }; }
+    if (call.args[0] === 'view') return { code: 0, stdout: 'Output:x\nPage:2\nh:100\nv:300\nW:200\nH:10\n' };
+    // TeX records the folder it ran in with links resolved, and "./" in the middle.
+    return { code: 0, stdout: `Output:x\nInput:${real}/./sections/one.tex\nLine:7\nColumn:-1\n` };
+  });
+  const latex = createLatex({ home, log, run, tools });
+  const file = path.join(dir, 'sections/one.tex');
+  assert.equal(await latex.toPdf(file, 3), null, 'nothing was built yet');
+  await latex.build(file);
+
+  assert.deepEqual(await latex.toPdf(file, 3), { page: 2, x: 100, y: 290, width: 200, height: 10 });
+  assert.deepEqual(calls.at(-1).args, ['view', '-i', '3:0:sections/one.tex', '-o', pdf]);
+  assert.equal(calls.at(-1).cwd, dir);
+  // The answer names the file the way the editor knows it, or the tab would reopen its own file.
+  assert.deepEqual(await latex.toSource(file, 2, 150.5, 295), { file, line: 7 });
+  assert.deepEqual(calls.at(-1).args, ['edit', '-o', `2:150.5:295:${pdf}`]);
+});
+
+test('a place in the PDF that comes from a generated file leads nowhere', async (t) => {
+  // The bibliography is typeset from main.bbl in the build folder: not a file to open.
+  const dir = project(t, { 'main.tex': MAIN });
+  const home = tempDir(t);
+  const folder = buildFolder(home, path.join(dir, 'main.tex'));
+  const { run } = fakeRun((call) => {
+    if (call.command.endsWith('latexmk')) { fs.writeFileSync(path.join(folder, 'main.pdf'), '%PDF'); fs.writeFileSync(path.join(folder, 'main.bbl'), 'x'); return { code: 0 }; }
+    return { code: 0, stdout: `Output:x\nInput:${fs.realpathSync(folder)}/main.bbl\nLine:3\n` };
+  });
+  const latex = createLatex({ home, log, run, tools });
+  await latex.build(path.join(dir, 'main.tex'));
+  assert.equal(await latex.toSource(path.join(dir, 'main.tex'), 1, 10, 10), null);
+});
+
+test('findTool looks in the usual TeX folders too, since an app started from Finder has a bare PATH', (t) => {
+  const bin = tempDir(t);
+  fs.writeFileSync(path.join(bin, 'latexmk'), '#!/bin/sh\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'notes.txt'), 'x', { mode: 0o644 });
+  assert.equal(findTool('latexmk', `/nowhere:${bin}`), path.join(bin, 'latexmk'));
+  assert.equal(findTool('notes.txt', bin), null, 'a file that cannot be run is not a tool');
+  assert.equal(findTool('latexmk', '/nowhere'), null);
+  const folders = searchPath({ PATH: '/usr/bin:/custom' }).split(':');
+  assert.deepEqual(folders.slice(0, 2), ['/usr/bin', '/custom'], 'the user\'s own PATH comes first');
+  assert.ok(folders.includes('/Library/TeX/texbin') && folders.filter((f) => f === '/usr/bin').length === 1);
+});
+
+const HAS_TEX = Boolean(findTool('latexmk', searchPath()) && findTool('synctex', searchPath()));
+test('a real build: includes in sub-folders, comments without a macro definition, errors, lookups both ways', { skip: !HAS_TEX && 'needs latexmk and synctex' }, async (t) => {
+  const dir = project(t, {
+    'main.tex': `${MAIN}\\section{Intro}\nHello \\cmt{world}{greeting?} and $a+\\cmt{b}{sign?}=c$.\n\\include{sections/one}\n\\end{document}\n`,
+    'sections/one.tex': '\\section{One}\nA first line.\n\nA \\cmt{claim}{cite} on line four.\n',
+  });
+  const home = tempDir(t);
+  const latex = createLatex({ home, log });
+  const one = path.join(dir, 'sections/one.tex');
+
+  const good = await latex.build(one);
+  assert.deepEqual([good.ok, good.errors, good.problem], [true, [], undefined], JSON.stringify(good));
+  assert.equal(good.pdf, fs.statSync(latex.pdfFile(one)).mtimeMs);
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['main.tex', 'sections'], 'the document folder gets no build files');
+
+  const place = await latex.toPdf(one, 4);
+  assert.ok(place && place.page >= 1 && place.width > 0 && place.height > 0, JSON.stringify(place));
+  const back = await latex.toSource(one, place.page, place.x + 5, place.y + place.height / 2);
+  assert.deepEqual(back, { file: one, line: 4 });
+
+  fs.writeFileSync(one, '\\section{One}\nA first line.\n\nA \\brokenmacro on line four.\n');
+  const bad = await latex.build(one);
+  assert.equal(bad.ok, false);
+  assert.deepEqual(bad.errors.map((e) => [e.file, e.line, e.message]), [[one, 4, 'Undefined control sequence.']]);
+  assert.deepEqual(bad.changed, ['sections/one.tex']);
+  assert.deepEqual((await latex.build(one)).changed, [], 'nothing changed: nothing is named');
+});

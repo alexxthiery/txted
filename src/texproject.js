@@ -1,0 +1,77 @@
+// The structure of a LaTeX project, read from source text: which files a
+// document pulls in, which file it names as its main one, which engine it asks
+// for, and the TeX code that makes comments visible in the PDF. Pure text.
+
+const MAGIC_LINES = 20; // "% !TEX ..." directives count only this close to the top
+const ENGINES = ['pdflatex', 'xelatex', 'lualatex'];
+const INCLUDE = /\\(input|include|subfile|bibliography|addbibresource)(?![A-Za-z])\s*\{([^{}]*)\}/g;
+const KIND = { input: 'input', subfile: 'input', include: 'include', bibliography: 'bib', addbibresource: 'bib' };
+
+/** The text without TeX comments: from a % that is not escaped to the end of the line. */
+const withoutComments = (text) => text.replace(/(?<!\\)((?:\\\\)*)%.*$/gm, '$1');
+
+/** `name` with the extension TeX would add when it has none. */
+function withExtension(name, extension) {
+  const last = name.slice(name.lastIndexOf('/') + 1);
+  return last.includes('.') ? name : `${name}.${extension}`;
+}
+
+/**
+ * The files a LaTeX text pulls in, in order, as written (relative to the
+ * folder TeX runs in). `kind` is "input", "include" (writes its own .aux file)
+ * or "bib"; `line` is the 0-based line of the command.
+ * @returns {{kind: 'input'|'include'|'bib', file: string, line: number}[]}
+ */
+export function includesOf(text) {
+  const source = withoutComments(text); // comments end at the line break, so lines keep their numbers
+  const found = [];
+  let line = 0;
+  let counted = 0;
+  for (const match of source.matchAll(INCLUDE)) {
+    for (; counted < match.index; counted++) if (source[counted] === '\n') line++;
+    const kind = KIND[match[1]];
+    for (const name of kind === 'bib' ? match[2].split(',') : [match[2]]) {
+      if (name.trim()) found.push({ kind, file: withExtension(name.trim(), kind === 'bib' ? 'bib' : 'tex'), line });
+    }
+  }
+  return found;
+}
+
+function magic(text, key) {
+  const pattern = new RegExp(`^%\\s*!TEX\\s+${key}\\s*=\\s*(.+?)\\s*$`, 'i');
+  for (const line of text.split(/\r?\n/, MAGIC_LINES)) {
+    const match = pattern.exec(line);
+    if (match) return match[1];
+  }
+  return null;
+}
+
+/** The main file named by a "% !TEX root = ..." line near the top, or null. */
+export const magicRoot = (text) => magic(text, 'root');
+
+/** The engine named by a "% !TEX program = ..." line, if it is one txted runs; else null. */
+export function magicProgram(text) {
+  const program = magic(text, '(?:TS-)?program');
+  return ENGINES.includes(program) ? program : null;
+}
+
+/** Whether this text is a main document (has a \documentclass that is not commented out). */
+export const isRootDocument = (text) => /\\documentclass(?![A-Za-z])/.test(withoutComments(text));
+
+/**
+ * TeX code, run before the document, that shows commented text in the comment
+ * color in the PDF. The document need not define the comment macro, and may.
+ * Empty when the comment syntax is not a macro with two arguments.
+ * @param {{open: string, mid: string, close: string}} syntax
+ * @param {string} color  "#rrggbb"
+ */
+export function pretexFor(syntax, color) {
+  const name = /^\\([A-Za-z]+)\{$/.exec(syntax.open.trim())?.[1];
+  if (!name || syntax.mid.trim() !== '}{' || syntax.close.trim() !== '}') return '';
+  const rgb = [1, 3, 5].map((at) => (parseInt(color.slice(at, at + 2), 16) / 255).toFixed(3)).join(',');
+  // \begingroup, not braces: inside a formula braces would change the spacing.
+  const shown = `\\begingroup\\ifdefined\\color\\color[rgb]{${rgb}}\\fi#1\\endgroup`;
+  return `\\AtBeginDocument{\\providecommand{\\${name}}[2]{#1}\\renewcommand{\\${name}}[2]{${shown}}}` +
+    // Load a color package at the end of the preamble, where the document's own choice is already made.
+    '\\ifdefined\\AddToHook\\AddToHook{begindocument/before}{\\RequirePackage{xcolor}}\\fi';
+}

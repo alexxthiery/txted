@@ -5,7 +5,7 @@
 import { EditorView } from '@codemirror/view';
 import { commentField } from './decorations.js';
 import { removeCommentFrom } from './commands.js';
-import { api } from './api.js';
+import { api, ApiError } from './api.js';
 import { showBanner, clearBanner } from './banners.js';
 import { el } from './dom.js';
 import { renderSettings } from './settings.js';
@@ -25,37 +25,91 @@ function formatBytes(bytes) {
  * @param {object} options
  * @param {EditorView} options.view
  * @param {{path: string}} options.file
+ * @param {string} options.type  file type of the open document ('md', 'tex')
+ * @param {(file: string, line: number) => void} options.goTo  open another file at a 0-based line
  * @param {() => object} options.getConfig
+ * @param {() => object} options.getDefaults  the settings a new installation starts with
  * @param {(config: object) => void} options.setConfig   apply a config saved in the settings panel
  * @param {(text: string) => void} options.replaceText  put a version in the editor as an undoable change
  * @returns {{toggle: (name: string) => void, current: () => string|null, refresh: (name: string) => void}}
  */
-export function createPanels({ view, file, getConfig, setConfig, replaceText }) {
+export function createPanels({ view, file, type, getConfig, getDefaults, setConfig, replaceText, goTo }) {
   const panel = document.getElementById('panel');
   let open = null;
+
+  // LaTeX: the files of the paper with their comments, as the server last listed
+  // them. Null for other file types and for a file with no main document.
+  let paper = null;
+
+  async function loadPaper({ showCurrent = false } = {}) {
+    if (type !== 'tex') return;
+    try {
+      paper = await api('GET', '/api/latex/comments', { path: file.path });
+    } catch (error) {
+      // 400: this file has no main document, it is listed alone. 0: no server, which the page already says.
+      if (!(error instanceof ApiError) || (error.status !== 400 && error.status !== 0)) throw error;
+      paper = null;
+    }
+    if (open !== 'comments') return;
+    renderComments();
+    if (showCurrent) panel.querySelector('.panel-file.current')?.scrollIntoView({ block: 'start' });
+  }
+  // Comments are added in other tabs, and by agents.
+  window.addEventListener('focus', () => { if (open === 'comments') loadPaper(); });
+
+  /** A comment of this file: taken from the editor, so it is there as soon as it is typed. */
+  function ownItem(comment) {
+    const jump = () => {
+      // Cursor just before the comment: it stays collapsed and scrolls into view.
+      view.dispatch({ selection: { anchor: comment.from }, effects: EditorView.scrollIntoView(comment.from, { y: 'center' }) });
+      view.focus();
+    };
+    const remove = el('button', {
+      className: 'panel-remove',
+      textContent: '×',
+      title: 'Remove this comment (keeps the text)',
+      onclick: (event) => { event.stopPropagation(); removeCommentFrom(view, comment); },
+    });
+    return el('div', { className: 'panel-item panel-item-comment', onclick: jump },
+      el('div', { className: 'panel-item-head' },
+        el('div', { className: 'panel-quote', textContent: shorten(comment.text) }), remove),
+      el('div', { className: 'panel-comment', textContent: comment.body }));
+  }
+
+  /** A comment of another file of the paper: a click opens that file there. */
+  function otherItem(entry, comment) {
+    return el('div', { className: 'panel-item panel-item-comment', title: `Open ${entry.name} at this comment`, onclick: () => goTo(entry.path, comment.line - 1) },
+      el('div', { className: 'panel-quote', textContent: shorten(comment.text) }),
+      el('div', { className: 'panel-comment', textContent: comment.comment }));
+  }
 
   function renderComments() {
     const { comments, settings } = view.state.field(commentField);
     panel.style.setProperty('--cmt', settings.color);
-    const items = comments.map((comment) => {
-      const jump = () => {
-        // Cursor just before the comment: it stays collapsed and scrolls into view.
-        view.dispatch({ selection: { anchor: comment.from }, effects: EditorView.scrollIntoView(comment.from, { y: 'center' }) });
-        view.focus();
-      };
-      const remove = el('button', {
-        className: 'panel-remove',
-        textContent: '×',
-        title: 'Remove this comment (keeps the text)',
-        onclick: (event) => { event.stopPropagation(); removeCommentFrom(view, comment); },
-      });
-      return el('div', { className: 'panel-item panel-item-comment', onclick: jump },
-        el('div', { className: 'panel-item-head' },
-          el('div', { className: 'panel-quote', textContent: shorten(comment.text) }), remove),
-        el('div', { className: 'panel-comment', textContent: comment.body }));
-    });
-    const empty = el('p', { className: 'panel-note', textContent: `No comments in this file. Select text and press ${getConfig().keys.comment}.` });
-    panel.replaceChildren(el('h2', { textContent: `Comments (${comments.length})` }), ...(items.length ? items : [empty]));
+    const own = { current: true, name: file.path.slice(file.path.lastIndexOf('/') + 1), items: comments.map(ownItem) };
+    // One group per file, in the order the paper reads; this file's group is the live one.
+    const groups = (paper?.files ?? []).map((entry) => (entry.path === file.path
+      ? { ...own, name: entry.name }
+      : { ...entry, items: entry.comments.map((comment) => otherItem(entry, comment)) }));
+    if (!groups.some((group) => group.current)) groups.unshift(own);
+    const shown = groups.filter((group) => group.items.length || group.problem);
+    const total = shown.reduce((sum, group) => sum + group.items.length, 0);
+    const heading = el('h2', { textContent: `Comments (${total})` });
+
+    if (shown.every((group) => group.current)) { // nothing to say about other files: a plain list
+      const where = paper ? 'paper' : 'file';
+      const empty = el('p', { className: 'panel-note', textContent: `No comments in this ${where}. Select text and press ${getConfig().keys.comment}.` });
+      return panel.replaceChildren(heading, ...(own.items.length ? own.items : [empty]));
+    }
+    panel.replaceChildren(heading, ...shown.flatMap((group) => [
+      el('div', {
+        className: `panel-file${group.current ? ' current' : ''}`,
+        title: group.current ? 'The open file' : `Open ${group.name}`,
+        onclick: group.current ? null : () => goTo(group.path, 0),
+      }, el('span', { textContent: group.name }), el('span', { textContent: `${group.items.length}${group.draft ? ', unsaved' : ''}` })),
+      ...(group.problem ? [el('p', { className: 'panel-note', textContent: group.problem })] : []),
+      ...group.items,
+    ]));
   }
 
   async function renderHistory() {
@@ -87,7 +141,7 @@ export function createPanels({ view, file, getConfig, setConfig, replaceText }) 
   const renderers = {
     comments: renderComments,
     history: renderHistory,
-    settings: () => renderSettings(panel, { config: getConfig(), onSaved: setConfig }),
+    settings: () => renderSettings(panel, { config: getConfig(), defaults: getDefaults(), onSaved: setConfig }),
   };
 
   return {
@@ -97,6 +151,7 @@ export function createPanels({ view, file, getConfig, setConfig, replaceText }) 
       open = open === name ? null : name;
       panel.hidden = open === null;
       if (open) renderers[open]();
+      if (open === 'comments') loadPaper({ showCurrent: true }); // the other files of the paper follow
     },
     /** Rebuild panel `name` if it is the visible one. */
     refresh(name) {
