@@ -5,7 +5,7 @@ These instructions apply to any coding agent or contributor; nothing here is spe
 
 | What | Where |
 |---|---|
-| User documentation | `README.md` |
+| User documentation | `README.md` (what it is, pictures, install), `docs/manual.md` (everything in detail) |
 | Comment grammar (the contract with agents that read comments) | `docs/comment-format.md` |
 | Code map: files, layers, routes, how to add a preview | `docs/dev/CODEMAP.md` |
 | Working log: state, decisions with their reasons, gotchas, known limits, ideas | `docs/dev/AGENT_NOTES.md` |
@@ -73,7 +73,7 @@ Safety rules: the page holds a cookie that lets it write files, so nothing from 
 3. Write the test first. A behaviour change in `src/text/`, `src/state/`, `src/logic/`, `server/` or `bin/` needs a unit test that fails without it; a change of the page needs a browser check that does.
 4. `npm run check`, then `node checks/browser/run.mjs` when the page or the server changed.
 5. If the change could cost time, measure before and after in WebKit (`checks/browser/measure.mjs`). Keep a change made for speed only if the numbers show the gain.
-6. Update what the change makes untrue: `README.md` for what users see, `docs/dev/CODEMAP.md` for files and routes, `docs/dev/AGENT_NOTES.md` for a decision, a gotcha or a new limit.
+6. Update what the change makes untrue: `docs/manual.md` for what users see (and `README.md` when it changes the overview or a picture: `node checks/browser/screenshots.mjs` retakes them), `docs/dev/CODEMAP.md` for files and routes, `docs/dev/AGENT_NOTES.md` for a decision, a gotcha or a new limit.
 7. Commit with a conventional message (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`) that says why; one topic per commit.
 
 ## Verification

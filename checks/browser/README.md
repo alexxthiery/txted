@@ -56,6 +56,9 @@ docker run --rm --ipc=host -v /tmp/txted-linux:/app -w /app mcr.microsoft.com/pl
 | `latex-preview`, `pdf-links`, `build-reason`, `pdf-notes` | the built PDF, its links, why it was rebuilt, comments as notes beside it (need TeX) |
 | `paper-comments`, `paper-outline` | the panels of a LaTeX paper made of several files |
 
+`screenshots.mjs` is not a check either: it takes the pictures of the main `README.md` from the sample paper in `docs/sample/` and writes them to `docs/images/`.
+Run it when the look of txted changes, look at the pictures, and commit them; two runs on the same machine give the same files.
+
 `measure.mjs` is not a check: it prints how long a keystroke takes with the preview open, how soon the preview follows, and how smoothly it scrolls, on long documents.
 Run it before and after a change that could cost time, in WebKit.
 

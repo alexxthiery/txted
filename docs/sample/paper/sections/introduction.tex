@@ -1,0 +1,13 @@
+\section{Introduction}
+
+The Ising model assigns a spin $\sigma_i \in \{-1, +1\}$ to each site of a lattice.
+Its energy is \cmt{the sum over neighbouring pairs}{say which lattice: square, or any graph?} of the product of spins, plus the effect of an external field $h$:
+\begin{equation}
+  H(\sigma) = -J \sum_{\langle i, j \rangle} \sigma_i \sigma_j - h \sum_{i} \sigma_i .
+  \label{eq:hamiltonian}
+\end{equation}
+Below a critical temperature the spins align and the material is magnetised.
+The partition function sums the Boltzmann weights $e^{-\beta H(\sigma)}$ over all configurations, with $\beta = 1 / k_B T$; it cannot be computed exactly in general, which is why approximations matter.
+
+\cmt{This note follows the standard textbook route.}{cite one or two references here}
+Section~\ref{sec:mean-field} derives the self-consistency equation, and Section~\ref{sec:exponents} reads the critical exponents from it.

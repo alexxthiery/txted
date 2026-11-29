@@ -7,6 +7,7 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { hasTex } from './hastex.mjs';
 
 const here = import.meta.dirname;
 const suite = path.join(here, 'suite');
@@ -18,8 +19,6 @@ const engines = process.env.TXTED_ENGINE ? [process.env.TXTED_ENGINE] : ['webkit
 const TIMEOUT_MS = 5 * 60 * 1000; // a script that hangs is stopped, and counts as stopped early
 
 // Without TeX the LaTeX preview has nothing to show: those checks are skipped, and said to be.
-const TEX_FOLDERS = [...(process.env.PATH ?? '').split(':'), '/Library/TeX/texbin', '/usr/local/bin', '/opt/homebrew/bin'];
-const hasTex = ['latexmk', 'synctex'].every((tool) => TEX_FOLDERS.some((folder) => fs.existsSync(path.join(folder, tool))));
 const needsTex = (name) => fs.readFileSync(path.join(suite, `${name}.mjs`), 'utf8').split('\n')[0].includes('Needs TeX');
 
 let bad = 0;

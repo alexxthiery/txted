@@ -24,7 +24,7 @@
   padding-right: var(--notes-room);
 }
 .pdf-note {
-  position: absolute; left: calc(100% + 12px); width: var(--notes-width, 180px); max-height: calc(2 * 1.4em + 9px); overflow: hidden;
+  position: absolute; left: calc(100% + 12px); width: var(--notes-width, 180px); overflow: hidden;
   padding: 4px 8px; border: 1px solid var(--border); border-left: 3px solid var(--cmt); border-radius: 5px;
   background: var(--control); color: var(--text); font: 12px/1.4 var(--ui-font); cursor: pointer;
 }
@@ -32,7 +32,9 @@
    Under the pointer it opens: the commented text, and the whole comment. */
 .pdf-note-quote { display: none; color: var(--muted); font-family: var(--editor-font); font-size: 11px; overflow-wrap: anywhere; }
 .pdf-note-body { overflow-wrap: anywhere; white-space: pre-wrap; }
-.pdf-note:hover { max-height: none; z-index: 3; border-color: var(--muted); border-left-color: var(--cmt); box-shadow: 0 3px 12px var(--shadow); }
+/* Two whole lines and an ellipsis: a fixed height cut the third line in half. */
+.pdf-note:not(:hover) .pdf-note-body { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.pdf-note:hover { z-index: 3; border-color: var(--muted); border-left-color: var(--cmt); box-shadow: 0 3px 12px var(--shadow); }
 .pdf-note:hover .pdf-note-quote { display: block; }
 .pdf-note.elsewhere { border-left-style: double; }
 .pdf-note-band { position: absolute; box-sizing: content-box; padding: 1px 3px; margin: -1px -3px; border-radius: 2px; pointer-events: none; background: color-mix(in srgb, var(--cmt) 20%, transparent); }

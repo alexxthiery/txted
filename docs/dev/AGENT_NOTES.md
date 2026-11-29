@@ -73,6 +73,8 @@ Keep it current: correct an entry that is no longer true instead of adding a con
 | Theme | light / dark by a small disc at the far right; follows the system until used; all colors are CSS variables | user request; a literal color in a rule would ignore the theme |
 | File order | a native drop-down in the Files header: Name, Last modified, Type; folders first; dates shown only when sorted by date | the standard control needs no explanation; the date makes the order self-evident |
 | Outline | a line scan (`outline.js`), not the Markdown parser | must work for LaTeX and when the preview is closed; runs on every edit |
+| README (2026-11-29) | a landing page: one line of pitch for researchers who work with AI agents, pictures, three steps, install; the reference moved to `docs/manual.md` | the owner wants colleagues to try it; a 326-line reference with no picture did not show what the tool is |
+| Pictures of the README | taken by `checks/browser/screenshots.mjs` from `docs/sample/`, a made-up paper; the toolbar shows a neutral folder | reproducible when the look changes; nothing personal in them (the real temp path holds the user's name) |
 | Folders of `src/` (2026-11-29) | one per layer (`text`, `state`, `logic`, `ui`), and `test/layers.test.js` fails on an import that climbs a layer | the rule lived in lists of file names in two documents; the test found one real breach at once (the page logic imported the banners) |
 | Browser checks (2026-11-29) | in the repository, under `checks/browser/`, with a package file of their own holding Playwright | they protected every page change but lived in a temporary folder; the root `npm ci` installs nothing more than before |
 | Playwright version | pinned to 1.53.0 | it carries WebKit 18.5, the engine of the owner's Safari; a newer one would check a newer Safari |
@@ -137,6 +139,8 @@ Keep it current: correct an entry that is no longer true instead of adding a con
 
 ### Look
 
+- A collapsed note beside the PDF is cut with a line clamp (two whole lines, an ellipsis). A fixed height showed the top half of a third line: found in the first screenshot of the README.
+- The comment parser does not know TeX's `%`: `\cmt{text}{comment}` written inside a `%` line of a preamble is listed as a comment. The sample's preamble words it differently.
 - A contrast check in the browser scripts found comment chips at 3.6:1 in the light theme (amber on pale amber); chip text is now mostly the text color. Worth re-running when colors change.
 - The panel's resizer comes after the panel in the page and is placed before it with `order`, so that `#panel[hidden] + .resizer` can hide it without `:has()`.
 - Colors and backgrounds now fade over 0.12 s (buttons, notes, the marker of the cursor's block). A script that reads a computed color right after switching the theme reads a value in between: wait first. With "reduce motion" set in the system, nothing fades.

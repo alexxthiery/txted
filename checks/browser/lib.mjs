@@ -54,13 +54,15 @@ export const failed = () => failures;
 
 /**
  * Open `file` in txted, in a new browser.
+ * @param {string} file
+ * @param {object} [pageOptions]  options of the browser page, added to the usual 1280 x 800 window (Playwright's newPage)
  * @returns {Promise<{browser, page, errors: string[], docText: () => Promise<string>, text: (selector: string) => Promise<string>, url: string}>}
  *   `errors` collects what the page logs as errors; `docText` is the text in the editor.
  */
-export async function openEditor(file) {
+export async function openEditor(file, pageOptions = {}) {
   const url = txted(file);
   const browser = await ENGINES[ENGINE].launch();
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, ...pageOptions });
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });

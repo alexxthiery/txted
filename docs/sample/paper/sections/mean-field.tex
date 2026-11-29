@@ -1,0 +1,25 @@
+\section{Self-consistency}
+\label{sec:mean-field}
+
+Replacing each neighbour of a spin by its mean $m = \langle \sigma \rangle$ turns the energy~\eqref{eq:hamiltonian} into a sum of single-site terms.
+Each spin then feels the field $J z m + h$, where $z$ is the number of neighbours, and the magnetisation solves
+\begin{equation}
+  \cmt{m = \tanh\bigl(\beta (J z m + h)\bigr)}{derive this in two lines, do not just state it} .
+  \label{eq:self-consistency}
+\end{equation}
+
+\subsection{Solutions at zero field}
+
+At $h = 0$ the equation always has the solution $m = 0$.
+Below the critical temperature $T_c = J z / k_B$ two more solutions appear, opposite in sign, and $m = 0$ becomes unstable.
+Figure~\ref{fig:magnetisation} shows the positive one.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.62\linewidth]{../figures/magnetisation.png}
+  \caption{Magnetisation against temperature, at zero field.}
+  \label{fig:magnetisation}
+\end{figure}
+
+\cmt{The two non-zero solutions carry the same free energy.}{is this obvious to the reader? add the symmetry argument}
+An external field, however small, selects one of them.
