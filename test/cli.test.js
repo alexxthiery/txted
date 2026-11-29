@@ -23,6 +23,17 @@ function run(script, home, ...args) {
 }
 const txted = (home, ...args) => run(TXTED, home, ...args);
 
+/**
+ * Stop a server when the test ends, before its temp folders are removed. Call this first in the test,
+ * then set `.run`: hooks run in the order they were added, and a server whose state folder is already
+ * gone can no longer be stopped by name. A hook added after `tempDir` left one server running per test run.
+ */
+function stopBeforeCleanup(t) {
+  const stop = { run: async () => {} };
+  t.after(() => stop.run());
+  return stop;
+}
+
 test('txted comments prints the comments of a file as JSON, with lines', async (t) => {
   // This output is the contract with agents that read comments.
   const file = path.join(tempDir(t), 'paper.tex');
@@ -85,8 +96,9 @@ test('--status and --stop work with no server, and --status reports a broken con
 });
 
 test('opening files starts one server, reuses it, and --stop ends it', { skip: !HAS_BUNDLE && 'needs "npm run build" first' }, async (t) => {
+  const stop = stopBeforeCleanup(t);
   const home = tempDir(t);
-  t.after(() => txted(home, '--stop'));
+  stop.run = () => txted(home, '--stop');
   const dir = tempDir(t);
   const [a, b] = ['a b.md', 'c.tex'].map((name) => path.join(dir, name));
   fs.writeFileSync(a, 'A\n');
@@ -120,6 +132,7 @@ test('a copy holding only the shipped files runs, and gives build advice only wh
   // What `npm install -g` leaves on disk: the "files" of package.json, no
   // node_modules. A package needed at run time, or a folder missing from
   // "files", fails here instead of on the machine of whoever installs txted.
+  const stop = stopBeforeCleanup(t);
   const copy = path.join(tempDir(t), 'txted');
   const shipped = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).files;
   for (const entry of ['package.json', ...shipped]) fs.cpSync(path.join(ROOT, entry), path.join(copy, entry), { recursive: true });
@@ -128,7 +141,7 @@ test('a copy holding only the shipped files runs, and gives build advice only wh
   fs.utimesSync(path.join(copy, 'dist', 'app.js'), earlier, earlier);
   const installed = path.join(copy, 'bin', 'txted.js');
   const home = tempDir(t);
-  t.after(() => run(installed, home, '--stop'));
+  stop.run = () => run(installed, home, '--stop');
   const file = path.join(tempDir(t), 'a.md');
   fs.writeFileSync(file, 'x {{ y [[z]] }}\n');
 
@@ -142,4 +155,13 @@ test('a copy holding only the shipped files runs, and gives build advice only wh
   // In a working copy (packages installed) the same state means a forgotten build.
   fs.mkdirSync(path.join(copy, 'node_modules'));
   assert.match((await run(installed, home, file)).stderr, /src\/ is newer than dist\/app\.js; run "npm run build"/);
+
+  // A file edited deep inside src/ counts too. The date of a folder does not move when a
+  // file in it is edited, so looking at the entries of src/ alone would miss it.
+  const old = new Date(Date.now() - 2 * 3600 * 1000);
+  for (const name of fs.readdirSync(path.join(copy, 'src'), { recursive: true })) fs.utimesSync(path.join(copy, 'src', name), old, old);
+  assert.equal((await run(installed, home, file)).stderr, '', 'everything in src/ is older than the bundle');
+  const edited = path.join(copy, 'src', 'ui', 'dom.js');
+  fs.utimesSync(edited, new Date(), new Date());
+  assert.match((await run(installed, home, file)).stderr, /src\/ is newer than dist\/app\.js/);
 });

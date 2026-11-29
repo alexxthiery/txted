@@ -3,9 +3,9 @@
 // shown or when that state changes, so no panel keeps a copy of anything.
 
 import { EditorView } from '@codemirror/view';
-import { commentField } from './decorations.js';
+import { commentField } from '../state/decorations.js';
 import { removeCommentFrom } from './commands.js';
-import { api, ApiError } from './api.js';
+import { api, ApiError } from '../logic/api.js';
 import { showBanner, clearBanner } from './banners.js';
 import { el } from './dom.js';
 import { renderSettings } from './settings.js';

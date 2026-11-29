@@ -7,33 +7,20 @@
 
 import { Text } from '@codemirror/state';
 import { isolateHistory } from '@codemirror/commands';
-import { api } from './api.js';
-import { showBanner, clearBanner, showError } from './banners.js';
-import { changedRange } from './textdiff.js';
+import { changedRange } from '../text/textdiff.js';
 import { createDraftKeeper } from './unsaved.js';
 
 const POLL_MS = 1000;
-
-const browserIo = {
-  api,
-  showBanner,
-  clearBanner,
-  showError,
-  prompt: (message, value) => window.prompt(message, value),
-  confirm: (message) => window.confirm(message),
-  openFile: (path) => { location.search = `?path=${encodeURIComponent(path)}`; },
-  /** Run `run` after `ms`; returns a function that cancels it. */
-  later: (run, ms) => { const id = setTimeout(run, ms); return () => clearTimeout(id); },
-};
 
 /**
  * @param {object} options
  * @param {{state: object, dispatch: Function}} options.view  the editor
  * @param {object} options.loaded      response of GET /api/file for the open document (with its draft, if any)
  * @param {() => void} options.onChange  called when the saved state changed (after save, reload, ...)
- * @param {typeof browserIo} [options.io]  replaced in tests
+ * @param {object} options.io  what lies outside the editor: {api, showBanner, clearBanner, showError, prompt,
+ *   confirm, openFile, later}. The page passes ui/browserio.js, tests pass stand-ins.
  */
-export function createDiskSync({ view, loaded, onChange, io = browserIo }) {
+export function createDiskSync({ view, loaded, onChange, io }) {
   // Facts about the file on disk that a save must respect.
   // savedDoc is the editor text as last read from or written to disk.
   const file = {

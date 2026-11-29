@@ -4,10 +4,10 @@
 
 import { Prec } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
-import { commentField, chipClick, setRaw } from './decorations.js';
+import { commentField, chipClick, setRaw } from '../state/decorations.js';
 import {
   commentAtSelection, commentTarget, addComment, changeComment, removeComment, stepIntoComment,
-} from './edits.js';
+} from '../state/edits.js';
 import { openPopup } from './popup.js';
 import { showBanner, clearBanner } from './banners.js';
 

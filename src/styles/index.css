@@ -1,0 +1,15 @@
+/* The stylesheet of the page, in parts. Their order matters where two parts style the same element:
+   layout before the previews, which refine the preview pane. Every color is a variable of theme.css. */
+
+@import './theme.css';
+@import './toolbar.css';
+@import './layout.css';
+@import './editor.css';
+@import './panels.css';
+@import './markdown.css';
+@import './pdf.css';
+
+/* Someone who asked their system for less motion gets none. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

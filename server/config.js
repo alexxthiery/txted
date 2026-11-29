@@ -5,8 +5,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { commentProblem } from '../src/comments.js';
-import { FILE_TYPES } from '../src/filetypes.js';
+import { commentProblem } from '../src/text/comments.js';
+import { FILE_TYPES } from '../src/text/filetypes.js';
 import { InvalidInput } from './errors.js';
 
 /** State directory: config, server info, log, history. Override with TXTED_HOME. */

@@ -2,33 +2,23 @@
 // toolbar and the side panels, and wires them together.
 // Saving and disk changes live in disk.js; comments in decorations.js and commands.js.
 
-import './style.css';
-import { EditorView, basicSetup } from 'codemirror';
-import { Compartment } from '@codemirror/state';
-import { keymap } from '@codemirror/view';
-import { markdown } from '@codemirror/lang-markdown';
-import { StreamLanguage } from '@codemirror/language';
-import { stex } from '@codemirror/legacy-modes/mode/stex';
-import { api } from './api.js';
-import { showError } from './banners.js';
-import { el } from './dom.js';
-import { commentExtension, commentField, setSettings } from './decorations.js';
-import { commentCommands, commentCommand, editComment, toggleRaw, findAndReplace } from './commands.js';
-import { createDiskSync } from './disk.js';
-import { createPanels } from './panels.js';
-import { createPreviewPane, LAYOUTS } from './preview.js';
-import { createMarkdownView } from './mdview.js';
-import { createTexView } from './texview.js';
-import { createSidebar } from './sidebar.js';
-import { resizablePanel } from './resize.js';
-import { createThemeSwitch, pickTheme } from './theme.js';
-import { editorTheme } from './editortheme.js';
-
-// One entry per file type of filetypes.js.
-const languages = {
-  md: () => markdown(),
-  tex: () => StreamLanguage.define(stex),
-};
+import './styles/index.css';
+import { EditorView } from '@codemirror/view';
+import { api } from './logic/api.js';
+import { showError } from './ui/banners.js';
+import { commentExtension, commentField, setSettings } from './state/decorations.js';
+import { commentCommands, commentCommand, editComment, toggleRaw, findAndReplace } from './ui/commands.js';
+import { createDiskSync } from './logic/disk.js';
+import { browserIo } from './ui/browserio.js';
+import { createEditor } from './ui/editor.js';
+import { toolbarGroup, toolbarButton, showFileState } from './ui/toolbar.js';
+import { createPanels } from './ui/panels.js';
+import { createPreviewPane, LAYOUTS } from './ui/preview.js';
+import { createMarkdownView } from './ui/mdview.js';
+import { createTexView } from './ui/texview.js';
+import { createSidebar } from './ui/sidebar.js';
+import { resizablePanel } from './ui/resize.js';
+import { createThemeSwitch, pickTheme } from './ui/theme.js';
 
 // File types that have a rendered preview. Each entry builds a previewer
 // (see mdview.js for the functions it must offer).
@@ -42,25 +32,6 @@ const LAYOUT_BUTTONS = {
   preview: ['Preview', 'Show the rendered preview only, for reading'],
 };
 
-/** A run of related buttons in the toolbar. */
-function toolbarGroup(className = '') {
-  const group = el('span', { className: `toolbar-group ${className}`.trim() });
-  document.getElementById('toolbar-buttons').append(group);
-  return group;
-}
-
-function toolbarButton(group, label, title, run) {
-  const button = el('button', {
-    textContent: label,
-    title,
-    onclick: run,
-    // mousedown would move the focus out of the editor and drop its selection
-    onmousedown: (event) => event.preventDefault(),
-  });
-  group.append(button);
-  return button;
-}
-
 async function start() {
   const filePath = new URLSearchParams(location.search).get('path');
   if (!filePath) throw new Error('No file given. Open files from a terminal with: txted <file>');
@@ -70,7 +41,6 @@ async function start() {
     api('GET', '/api/file', { path: filePath }),
   ]);
   let config = configResponse.config; // replaced when the settings panel saves
-  if (!languages[loaded.type]) throw new Error(`no editor language for file type "${loaded.type}"`);
 
   /** Comment syntax for this file's type and comment color, from the current config. */
   const commentSettings = () => ({ syntax: config.syntax[loaded.type], color: config.color });
@@ -98,20 +68,16 @@ async function start() {
 
   let preview = null; // set below, once the editor exists
   let ready = false; // true once every part below exists
-  const themeOfEditor = new Compartment(); // lets the theme switch restyle the editor without rebuilding it
-  const themeAtStart = pickTheme(localStorage.getItem('txted.theme'), window.matchMedia('(prefers-color-scheme: dark)').matches);
-  const view = new EditorView({
+  const { view, setTheme } = createEditor({
     parent: document.getElementById('editor'),
     doc: loaded.content,
+    type: loaded.type,
+    theme: pickTheme(localStorage.getItem('txted.theme'), window.matchMedia('(prefers-color-scheme: dark)').matches),
+    bindings: [
+      { key: 'Mod-s', preventDefault: true, run: () => { disk.save(); return true; } },
+      { key: 'Mod-Shift-s', preventDefault: true, run: () => { disk.saveAs(); return true; } },
+    ],
     extensions: [
-      keymap.of([
-        { key: 'Mod-s', preventDefault: true, run: () => { disk.save(); return true; } },
-        { key: 'Mod-Shift-s', preventDefault: true, run: () => { disk.saveAs(); return true; } },
-      ]),
-      basicSetup,
-      EditorView.lineWrapping,
-      languages[loaded.type](),
-      themeOfEditor.of(editorTheme[themeAtStart]),
       commentExtension(commentSettings()),
       commentCommands(config.keys),
       EditorView.updateListener.of((update) => {
@@ -140,6 +106,7 @@ async function start() {
   const disk = createDiskSync({
     view,
     loaded,
+    io: browserIo,
     onChange() {
       showState();
       panels.refresh('history');
@@ -150,18 +117,7 @@ async function start() {
     },
   });
   const { file } = disk;
-  const name = file.path.slice(file.path.lastIndexOf('/') + 1);
-
-  /** File name, folder and saved / modified state in the toolbar and the tab title. */
-  function showState() {
-    const dirty = disk.isDirty();
-    document.title = `${dirty ? '* ' : ''}${name} - txted`;
-    document.getElementById('file-name').textContent = name;
-    document.getElementById('file-path').textContent = file.path.slice(0, file.path.lastIndexOf('/') + 1);
-    const state = document.getElementById('file-state');
-    state.textContent = dirty ? 'Modified' : file.baseMtimeMs === null ? 'New file' : 'Saved';
-    state.classList.toggle('dirty', dirty);
-  }
+  const showState = () => showFileState({ path: file.path, dirty: disk.isDirty(), isNew: file.baseMtimeMs === null });
 
   /**
    * Put the cursor on a line (0-based) of this file, or open another file of the project there.
@@ -260,9 +216,7 @@ async function start() {
   resizablePanel({ handle: document.getElementById('sidebar-resizer'), area: workspace, side: 'left', variable: '--sidebar-width', key: 'txted.sidebar.width', initial: 250, limits: { min: 160, max: 600 }, onResize });
   resizablePanel({ handle: document.getElementById('panel-resizer'), area: workspace, side: 'right', variable: '--panel-width', key: 'txted.panel.width', initial: 330, limits: { min: 240, max: 700 }, onResize });
 
-  createThemeSwitch(document.getElementById('theme-switch'), (theme) => {
-    view.dispatch({ effects: themeOfEditor.reconfigure(editorTheme[theme]) });
-  });
+  createThemeSwitch(document.getElementById('theme-switch'), setTheme);
 
   ready = true;
   showState();

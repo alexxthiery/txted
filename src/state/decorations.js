@@ -9,9 +9,9 @@
 
 import { StateField, StateEffect, Facet, RangeSetBuilder } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType } from '@codemirror/view';
-import { parseComments } from './comments.js';
+import { parseComments } from '../text/comments.js';
 
-/** @typedef {{syntax: import('./comments.js').Syntax, color: string}} Settings */
+/** @typedef {{syntax: import('../text/comments.js').Syntax, color: string}} Settings */
 
 /** Replace the comment settings (delimiters, color) of an editor. */
 export const setSettings = StateEffect.define();

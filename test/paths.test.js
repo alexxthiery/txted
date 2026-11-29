@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dirname, basename, isInside, foldersDownTo, explorerRoot, sortEntries, SORT_ORDERS, ago, resolvePath } from '../src/paths.js';
+import { dirname, basename, isInside, foldersDownTo, explorerRoot, sortEntries, SORT_ORDERS, ago, resolvePath } from '../src/text/paths.js';
 
 test('dirname and basename split a path at its last slash', () => {
   assert.deepEqual([dirname('/a/b/paper.md'), basename('/a/b/paper.md')], ['/a/b', 'paper.md']);

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { linkTarget, viewUrl, imageAddress } from '../src/links.js';
+import { linkTarget, viewUrl, imageAddress } from '../src/text/links.js';
 
 const DOC = '/home/me/notes/week 3/notes.md';
 

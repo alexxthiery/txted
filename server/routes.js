@@ -11,7 +11,7 @@ import { saveDraft, readDraft, deleteDraft, hasDraft } from './drafts.js';
 import { listDirectory } from './dirs.js';
 import { InvalidInput } from './errors.js';
 import { chooseSavePath } from './picker.js';
-import { fileType } from '../src/filetypes.js';
+import { fileType } from '../src/text/filetypes.js';
 import { createLatex } from './latex.js';
 import { projectComments, projectStructure } from './texpaper.js';
 import { viewFile } from './viewfile.js';

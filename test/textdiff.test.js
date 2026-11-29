@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { changedRange, lineMap } from '../src/textdiff.js';
+import { changedRange, lineMap } from '../src/text/textdiff.js';
 
 const apply = (text, change) => text.slice(0, change.from) + change.insert + text.slice(change.to);
 

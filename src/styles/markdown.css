@@ -1,0 +1,74 @@
+/* Rendered Markdown */
+
+#preview {
+  --pv-font: Charter, "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --pv-gap: 0.95em; /* between two blocks */
+  --pv-rule: color-mix(in srgb, var(--text) 65%, transparent); /* the lines of a table */
+  font: 16px/1.6 var(--pv-font);
+  cursor: default;
+}
+#preview ::selection { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+/* The hair of padding above and below keeps a block's margins inside its box, so an emptied placeholder has exactly
+   the size of the drawn block. Not "display: flow-root", which does the same: Safari lays out every such block again
+   whenever anything on the page changes, 30 ms per keystroke for a document of 2000 blocks. */
+.pv-block { max-width: var(--preview-width, 72ch); margin: 0 auto; padding: 0.05px 0 0.05px 12px; border-left: 3px solid transparent; transition: border-color 0.15s; }
+.pv-block.pv-here { border-left-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.pv-block > :first-child { margin-top: 0; }
+/* A list is drawn one item per block: no gap between its items, the usual gap after the last one
+   and before the first one of a list that follows another list. */
+.pv-block.pv-part > ul, .pv-block.pv-part > ol { margin-bottom: 0; }
+.pv-part + .pv-block:not(.pv-part), .pv-part + .pv-part.pv-first { margin-top: var(--pv-gap); }
+.pv-block p, .pv-block ul, .pv-block ol, .pv-block pre, .pv-block blockquote, .pv-block table { margin: 0 0 var(--pv-gap); }
+.pv-block ul, .pv-block ol { padding-left: 1.7em; }
+.pv-block li { margin: 0.05em 0; }
+.pv-block li::marker { color: var(--muted); }
+.pv-block li > ul, .pv-block li > ol { margin-bottom: 0; }
+.pv-block li > p:last-child { margin-bottom: 0.3em; }
+/* Headings in the text face: the pane reads as a typeset page, apart from the program around it. */
+.pv-block h1, .pv-block h2, .pv-block h3, .pv-block h4 { font-family: var(--pv-font); line-height: 1.22; margin: 1.5em 0 0.5em; text-wrap: balance; }
+.pv-block h1 { font-size: 1.95em; letter-spacing: -0.012em; margin-bottom: 0.65em; }
+.pv-block h2 { font-size: 1.42em; letter-spacing: -0.006em; }
+.pv-block h3 { font-size: 1.16em; }
+.pv-block h4 { font-size: 1em; font-style: italic; }
+/* KaTeX sets formulas a fifth larger than the text, which suits Times; beside this face they towered over the words. */
+.pv-block .katex { font-size: 1.06em; }
+.pv-block .katex-display > .katex { font-size: 1.14em; }
+.pv-block code { font: 0.84em var(--editor-font); background: color-mix(in srgb, var(--text) 7%, transparent); padding: 1.5px 5px; border-radius: 4px; }
+.pv-block pre { background: var(--surface); border: 1px solid var(--border); padding: 11px 14px; border-radius: 7px; overflow-x: auto; line-height: 1.5; }
+.pv-block pre code { background: none; padding: 0; }
+.pv-block blockquote { padding: 0.05em 0 0.05em 16px; border-left: 2px solid color-mix(in srgb, var(--accent) 45%, var(--border)); color: color-mix(in srgb, var(--text) 70%, var(--bg)); }
+.pv-block blockquote > :last-child { margin-bottom: 0; }
+/* Tables as in a printed paper: a rule above, one under the headings, one below; no grid. */
+.pv-block table { border-collapse: collapse; border-top: 1.5px solid var(--pv-rule); border-bottom: 1.5px solid var(--pv-rule); font-size: 0.95em; }
+.pv-block th, .pv-block td { padding: 5px 22px 5px 4px; text-align: left; vertical-align: top; }
+.pv-block th { border-bottom: 1px solid var(--pv-rule); font-weight: 600; }
+.pv-block th:last-child, .pv-block td:last-child { padding-right: 4px; }
+.pv-block > hr:first-child { width: 22%; margin: 0.6em auto 1.55em; border: none; border-top: 1px solid var(--muted); }
+.pv-block img { max-width: 100%; }
+.pv-block a { color: var(--accent); text-decoration: underline 1px color-mix(in srgb, var(--accent) 40%, transparent); text-underline-offset: 0.16em; transition: text-decoration-color 0.12s; }
+.pv-block a:hover { text-decoration-color: currentColor; }
+.pv-math { margin: 0 0 var(--pv-gap); overflow-x: auto; }
+
+/* Comments in the preview: same color as in the source. */
+.pv-cmt {
+  background: color-mix(in srgb, var(--cmt) 18%, transparent);
+  border-bottom: 1.5px solid color-mix(in srgb, var(--cmt) 70%, transparent);
+  border-radius: 2px 2px 0 0;
+  color: inherit;
+  cursor: pointer;
+}
+.pv-note {
+  margin-left: 5px;
+  padding: 1px 7px 2px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--cmt) 14%, var(--bg));
+  border: 1px solid color-mix(in srgb, var(--cmt) 45%, transparent);
+  color: color-mix(in srgb, var(--cmt) 40%, var(--text)); /* mostly text color: small type needs the contrast */
+  font: 0.8em var(--ui-font);
+  cursor: pointer;
+  /* A note that runs over two lines is a whole pill on each. */
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  transition: background-color 0.12s;
+}
+.pv-note:hover, .pv-cmt:hover + .pv-note { background: color-mix(in srgb, var(--cmt) 26%, var(--bg)); }

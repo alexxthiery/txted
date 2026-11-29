@@ -4,7 +4,7 @@
 // DOM only; what to show and how notes stack is notelayout.js.
 
 import { el } from './dom.js';
-import { stackNotes, sameNotes } from './notelayout.js';
+import { stackNotes, sameNotes } from '../text/notelayout.js';
 
 const GAP_PX = 6; // between two notes
 const WIDTH = { share: 0.22, min: 140, max: 210 }; // of the notes column: a share of the pane, within limits

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { noteItems, placedNotes, lineKey, stackNotes, sameNotes } from '../src/notelayout.js';
+import { noteItems, placedNotes, lineKey, stackNotes, sameNotes } from '../src/text/notelayout.js';
 
 const OPEN = '/p/sections/one.tex';
 // The paper as the server lists it. Its idea of the open file is the saved one: stale while there are unsaved edits.

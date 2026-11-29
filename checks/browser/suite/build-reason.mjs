@@ -1,0 +1,30 @@
+// The badge says which files caused a build. Needs TeX.
+import fs from 'node:fs';
+import path from 'node:path';
+import { S, openEditor, check, failed, txted } from '../lib.mjs';
+const proj = path.join(S, 'docs', 'why-' + Date.now());
+fs.mkdirSync(path.join(proj, 'sections'), { recursive: true });
+const main = path.join(proj, 'main.tex');
+fs.writeFileSync(main, '\\documentclass{article}\n\\begin{document}\nMain text.\n\\input{sections/one}\n\\input{sections/two}\n\\end{document}\n');
+fs.writeFileSync(path.join(proj, 'sections', 'one.tex'), 'One.\n');
+fs.writeFileSync(path.join(proj, 'sections', 'two.tex'), 'Two.\n');
+const { browser, page, errors } = await openEditor(main);
+await page.evaluate(() => { localStorage.clear(); localStorage.setItem('txted.layout', 'split'); });
+await page.reload();
+await page.waitForSelector('.pdf-page canvas', { timeout: 30000 });
+await page.waitForFunction(() => document.querySelector('.pdf-badge').hidden, null, { timeout: 10000 });
+// An agent edits a section, then the user opens another file of the paper in txted.
+fs.appendFileSync(path.join(proj, 'sections', 'two.tex'), 'Added by another program.\n');
+await page.goto(page.url().replace(/path=[^&]*/, 'path=' + encodeURIComponent(path.join(proj, 'sections', 'one.tex'))));
+await page.waitForFunction(() => document.querySelector('.pdf-badge.done'), null, { timeout: 30000 });
+const badge = await page.evaluate(() => [document.querySelector('.pdf-badge').textContent, document.querySelector('.pdf-badge').title]);
+check('a rebuild caused by a file changed elsewhere says which file', /^Built in \d+\.\d s: two\.tex changed$/.test(badge[0]) && badge[1].includes('sections/two.tex'), JSON.stringify(badge));
+await page.goto(page.url().replace(/path=[^&]*/, 'path=' + encodeURIComponent(main)));
+await page.waitForSelector('.pdf-page canvas', { timeout: 30000 });
+await new Promise((r) => setTimeout(r, 600));
+const quiet = await page.evaluate(() => document.querySelector('.pdf-badge').textContent);
+check('opening a file when nothing changed shows the PDF without naming a reason', !/changed/.test(quiet), quiet);
+check('no console or page errors', errors.filter((e) => !/Failed to load resource|access control checks/.test(e)).length === 0, errors.join(' | '));
+await browser.close();
+txted('--stop');
+process.exit(failed() ? 1 : 0);

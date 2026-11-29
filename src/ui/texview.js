@@ -8,9 +8,9 @@
 //   positionAt      answers later (a promise), and may name another file of the
 //                   project: {file, line, column}
 
-import { api } from './api.js';
+import { api } from '../logic/api.js';
 import { el } from './dom.js';
-import { lineMap } from './textdiff.js';
+import { lineMap } from '../text/textdiff.js';
 import { createPdfPages } from './pdfpages.js';
 import { noteIndexAt } from './pdfnotes.js';
 import { createPaperNotes } from './papernotes.js';

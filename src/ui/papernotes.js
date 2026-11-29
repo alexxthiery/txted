@@ -3,10 +3,10 @@
 // screen. Nothing here builds the PDF: a comment shows as soon as it is typed.
 // Drawing is pdfnotes.js, the rules are notelayout.js; this asks the server.
 
-import { api } from './api.js';
+import { api } from '../logic/api.js';
 import { el } from './dom.js';
 import { createPdfNotes } from './pdfnotes.js';
-import { noteItems, placedNotes, lineKey } from './notelayout.js';
+import { noteItems, placedNotes, lineKey } from '../text/notelayout.js';
 
 const NOTES_KEY = 'txted.pdf.notes'; // 'off' when the user hid the notes
 

@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { undo } from '@codemirror/commands';
-import { createDiskSync } from '../src/disk.js';
-import { ApiError } from '../src/api.js';
+import { createDiskSync } from '../src/logic/disk.js';
+import { ApiError } from '../src/logic/api.js';
 import { editorState, fakeView } from './helpers.js';
 
 const PATH = '/docs/paper.md';

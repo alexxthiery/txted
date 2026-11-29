@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EditorView } from '@codemirror/view';
-import { commentField, setRaw, setSettings } from '../src/decorations.js';
+import { commentField, setRaw, setSettings } from '../src/state/decorations.js';
 import { editorState, commentsOf, MD, TEX } from './helpers.js';
 
 // What is drawn, as [from, to, kind]: 'hidden', 'chip:<comment>', or a CSS class.

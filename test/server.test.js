@@ -323,7 +323,9 @@ test('a save keeps the replaced file in history, even one the editor never opene
   assert.deepEqual([await read(snapshots[0].id), await read(snapshots[1].id)], ['my text\n', 'written by someone else\n']);
 });
 
-test('when the write fails, the text that could not be written is in history', async (t) => {
+// The administrator account writes to a read-only file all the same: the failure cannot be staged there.
+const IS_ROOT = process.getuid?.() === 0;
+test('when the write fails, the text that could not be written is in history', { skip: IS_ROOT && 'a read-only file does not stop root' }, async (t) => {
   // History is written before the file, so a failed save loses nothing.
   const { call, docs } = await startTestServer(t);
   const file = path.join(docs, 'readonly.md');

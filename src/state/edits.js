@@ -7,7 +7,7 @@
 // input and never return a change that would corrupt the document.
 
 import { isolateHistory } from '@codemirror/commands';
-import { commentProblem, formatComment } from './comments.js';
+import { commentProblem, formatComment } from '../text/comments.js';
 import { commentField } from './decorations.js';
 
 // A target or comment was taken from an earlier document (for example the

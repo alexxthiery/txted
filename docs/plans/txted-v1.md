@@ -15,7 +15,7 @@ Decisions taken with the user:
 | Topic | Decision |
 |---|---|
 | Platform | Local browser tab: CodeMirror 6 frontend + zero-dependency Node server. Shell (Tauri/Electron) deferred. |
-| Markdown syntax | `{{ text [[fix: comment]] }}`, compatible with the existing `/rewrite` skill |
+| Markdown syntax | `{{ text [[fix: comment]] }}`, compatible with the owner's existing rewriting tool, which reads the same syntax |
 | LaTeX syntax | Compile-safe macro `\cmt{text}{fix: comment}` |
 | Syntax config | Per file type, editable in a settings panel |
 | Colors | Categories (`fix`, `?`, `note`), tag saved in the file, color per category |
@@ -34,10 +34,10 @@ Out of scope for v1: rendering, Vim keys, dark theme, folder sidebar, converting
    The preview showed `\cmt[fix]{text}{comment}`; the plan uses `\cmt{text}{fix: comment}`.
    Reason: the category is then encoded the same way in every file type (a `tag:` prefix of the comment), so a syntax is just three delimiters (`open`, `mid`, `close`) and the settings panel stays three text fields per file type.
    Preamble line becomes `\newcommand{\cmt}[2]{#1}`.
-2. `/rewrite` treats every block as a rewrite instruction, including `?:` and `note:` comments.
+2. That tool treats every block as a rewrite instruction, including `?:` and `note:` comments.
    v1 does not change the skill; filtering by category there is a possible follow-up.
 3. `txted comments <file>` is back in, although it was not ticked in the extras question.
-   Reason: it is about 20 lines on top of the parser, it gives any agent (not only Claude with `/rewrite`) the comments as JSON, and it is the quickest way to debug "what does the parser see in this file".
+   Reason: it is about 20 lines on top of the parser, it gives any agent (not only the one that has that tool) the comments as JSON, and it is the quickest way to debug "what does the parser see in this file".
    Easy to drop if unwanted.
 
 ## Engineering rules
@@ -45,7 +45,7 @@ Out of scope for v1: rendering, Vim keys, dark theme, folder sidebar, converting
 | Requirement | How the plan meets it |
 |---|---|
 | Agent-provider agnostic | Instructions in `AGENTS.md`, plan in `docs/plans/`, notes in `docs/dev/`; no `.claude/` or other provider folder. `docs/comment-format.md` specifies the comment grammar so any agent can read or write comments; `txted comments` gives JSON without knowing the syntax. |
-| Git | `git init` at step 1, `.gitignore` for `node_modules/`. One conventional commit per verified step (listed under Steps); approving this plan is the go-ahead for those commits. No attribution trailers; commit identity checked per `~/.claude/lessons/git.md`. |
+| Git | `git init` at step 1, `.gitignore` for `node_modules/`. One conventional commit per verified step (listed under Steps); approving this plan is the go-ahead for those commits. No attribution trailers; commit identity checked before the first commit. |
 | Unit tests | Node's built-in `node --test`, no test dependency. Every non-UI module is pure or takes its directories as arguments, so tests run against temp dirs. Server tested over real HTTP on an ephemeral port. Each test states the behaviour it protects; test design follows the `unit-test-design` skill. |
 | Documentation | `README.md` (install, usage, shortcuts, settings, troubleshooting), `docs/comment-format.md` (grammar + examples for agents), `AGENTS.md` (how to work on the code, commands to run), `docs/dev/CODEMAP.md`, short header comment in each module saying what it owns, JSDoc on exported functions. |
 | Fail early and loud | Config validated on load and on save in one function; an invalid config stops the server with the offending key and reason, never a silent fallback to defaults. Non-UTF-8 or binary files are refused on open. Every server error returns JSON `{error}` and is logged. In the page, failed saves, failed requests and uncaught errors show in a persistent red banner. CLI exits non-zero with a message. No empty `catch`. |
@@ -83,7 +83,7 @@ txteditor/
   docs/plans/txted-v1.md
 ```
 
-Runtime state lives outside Dropbox in `~/.txted/` (or `$TXTED_HOME`): `config.json`, `server.json` (port, pid, token), `server.log`, `history/`.
+Runtime state lives outside the synced project folder, in `~/.txted/` (or `$TXTED_HOME`): `config.json`, `server.json` (port, pid, token), `server.log`, `history/`.
 `src/comments.js` and `src/filetypes.js` are shared by the browser bundle and the CLI.
 
 ### Config (`~/.txted/config.json`, defaults in code, written by the settings panel)
@@ -112,7 +112,7 @@ File type by extension: `.tex`, `.sty`, `.cls`, `.bib` use `tex`; everything els
 - One scanner for both syntaxes: find `open`, read the text field up to `mid`, read the comment field up to `close`.
 - Whitespace inside delimiters is matched loosely, so hand-written `{{text [[x]]}}` also parses.
 - `balanced: true` (LaTeX): delimiters only match at brace depth 0, skipping `\{` and `\}`, so `\cmt{\frac{a}{b}}{fix: ...}` works.
-- `balanced: false` (Markdown): same limits as `~/.claude/lib/text_rewrite.py` (text cannot contain `[[` or `}}`, no nesting); if a second `open` appears before `mid`, the match restarts there.
+- `balanced: false` (Markdown): same limits as the existing rewriting tool (text cannot contain `[[` or `}}`, no nesting); if a second `open` appears before `mid`, the match restarts there.
 - Category: comment starting with a known `tag:` gets that category; otherwise it is shown in neutral grey.
 - `validate(text, comment, syntax)` refuses selections that would break the syntax (delimiter inside a Markdown selection, unbalanced braces in LaTeX) with a message shown in the popup.
 - Returns `{from, to, textFrom, textTo, commentFrom, commentTo, line, tag, comment}` per comment.
@@ -176,7 +176,7 @@ Each step ends with its check passing, then one commit.
 ## End-to-end verification
 
 - `node --test` for parser, config, history, files, server.
-- Markdown compatibility: comment a sample file in the editor, then run `python3 ~/.claude/lib/text_rewrite.py parse` on a copy in the session scratchpad and confirm the block count and contents match `txted comments`.
+- Markdown compatibility: comment a sample file in the editor, then run the existing rewriting tool's parser on a copy in the session scratchpad and confirm the block count and contents match `txted comments`.
 - LaTeX compatibility: compile a commented `sample.tex` containing `\newcommand{\cmt}[2]{#1}` and a comment wrapped around `\frac{a}{\sqrt{b}}`; the PDF must build and show only the text.
 - Browser pass (real browser, not jsdom) covering: comment via shortcut and via toolbar, clean/raw toggle, edit and remove, undo/redo, save, external edit while clean and while dirty, snapshot restore, settings change, error banner when the server is stopped.
 - Loud-failure check: corrupt `config.json` by hand and confirm the server refuses to start with a message naming the bad key.

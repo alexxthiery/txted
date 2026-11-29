@@ -36,7 +36,7 @@ test('the command line and the server load Node built-ins and project files only
   // A package imported here works in a clone, where node_modules exists, and
   // breaks for everyone who installed the program, where it does not.
   const loaded = loadedBy('bin/txted.js');
-  assert.ok(loaded.includes('server/routes.js') && loaded.includes('src/comments.js'), 'the walk must reach the server and the shared parser');
+  assert.ok(loaded.includes('server/routes.js') && loaded.includes('src/text/comments.js'), 'the walk must reach the server and the shared parser');
   const offenders = loaded.flatMap((file) => imports(file).filter(isPackage).map((specifier) => `${file} imports ${specifier}`));
   assert.deepEqual(offenders, []);
   assert.deepEqual(pkg.dependencies ?? {}, {}, 'packages are bundled into dist/ at build time: declare them under devDependencies');
@@ -45,7 +45,7 @@ test('the command line and the server load Node built-ins and project files only
 test('the packages the page imports are exactly the declared ones', () => {
   // Undeclared: it builds here because another package happens to install it,
   // and fails elsewhere. Declared but unused: a download nobody needs.
-  const pageFiles = fs.readdirSync(path.join(ROOT, 'src')).filter((name) => name.endsWith('.js')).map((name) => `src/${name}`);
+  const pageFiles = fs.readdirSync(path.join(ROOT, 'src'), { recursive: true }).filter((name) => name.endsWith('.js')).map((name) => `src/${name}`);
   const used = [...new Set(pageFiles.flatMap(imports).filter(isPackage).map(packageName))].sort();
   assert.deepEqual([...used, ...BUILD_TOOLS].sort(), declared);
 });

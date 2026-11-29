@@ -101,9 +101,8 @@ When the comment asks for a change, that is the corrected text; when it needs no
 
 ## Known limits
 
-- The `/rewrite` skill reads the Markdown form, but its pattern rejects a `TEXT` that contains `}}`, which occurs in math such as `$\frac{a}{\sqrt{b}}$`.
-  txted accepts and displays such comments; `/rewrite` skips them.
-- `/rewrite` treats every comment as a rewrite instruction, including questions and remarks.
-- After `/rewrite` has tagged a block as `{{#abc123 TEXT [[...]]}}`, txted shows `#abc123` as part of the text until the block is cleaned up.
+- A reader made of one regular expression, without the rules above, typically rejects a `TEXT` that contains `}}`, which occurs in math such as `$\frac{a}{\sqrt{b}}$`.
+  txted accepts and displays such comments; `txted comments <file>` lists them.
+- A tool that marks a block as taken by writing an identifier after the opening, as in `{{#abc123 TEXT [[...]]}}`, changes the text: txted shows `#abc123` as part of the text until the block is cleaned up.
 - In LaTeX, a selection that starts or ends inside `\(...\)` or `\[...\]` math, inside an environment, or inside a `%` line comment can produce a file that does not compile, even though the comment itself is well formed.
 - Changing the delimiters in the settings does not convert comments already written in files.

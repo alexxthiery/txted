@@ -1,9 +1,9 @@
 // Which LaTeX file is the main document of a given file, and what that
-// document is made of. Reads files; the text rules are in src/texproject.js.
+// document is made of. Reads files; the text rules are in src/text/texproject.js.
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { includesOf, magicRoot, isRootDocument } from '../src/texproject.js';
+import { includesOf, magicRoot, isRootDocument } from '../src/text/texproject.js';
 import { InvalidInput } from './errors.js';
 
 const SEARCH_LEVELS = 3; // parent folders searched for the main file

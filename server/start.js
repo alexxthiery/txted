@@ -12,6 +12,7 @@ import { createApp, VERSION } from './server.js';
 
 export const serverFile = (home) => path.join(home, 'server.json');
 export const lockFile = (home) => path.join(home, 'server.lock');
+const ORPHAN_CHECK_MS = 15_000;
 
 /** Info about the last started server ({port, pid, token, startedAt}), or null. */
 export function readServerFile(home) {
@@ -74,11 +75,40 @@ function listen(server, port) {
 }
 
 /**
+ * Stop a server that `txted` can no longer find: its record was deleted (with the state folder, by a reset
+ * or an uninstall) or names another server. Without this it runs on unseen, out of reach of `txted --stop`.
+ * The record and the lock are left alone: they are not this server's any more. Nothing is logged: the log
+ * lives in the same folder and may be gone with it.
+ */
+function stopWhenOrphaned(server, home, pid, everyMs, onOrphaned) {
+  const recorded = () => {
+    try {
+      return readServerFile(home)?.pid === pid;
+    } catch {
+      return false; // unreadable: not a record of this server
+    }
+  };
+  const timer = setInterval(() => {
+    if (recorded()) return;
+    server.close();
+    server.closeAllConnections();
+    onOrphaned();
+  }, everyMs);
+  timer.unref(); // the check alone does not keep the process alive
+  server.on('close', () => clearInterval(timer));
+}
+
+/**
  * Start listening on 127.0.0.1 and record port, pid and token in server.json.
  * Reuses the previous port and token when possible; takes a free port otherwise.
  * Throws if the config is invalid or another server holds the lock.
+ * @param {object} options
+ * @param {string} options.home  state directory
+ * @param {object} options.log   logger from createLogger
+ * @param {number} [options.orphanCheckMs]  how often the server checks that it is still the recorded one
+ * @param {() => void} [options.onOrphaned]  what to do when it is not; by default the process ends
  */
-export async function startServer({ home, log }) {
+export async function startServer({ home, log, orphanCheckMs = ORPHAN_CHECK_MS, onOrphaned = () => process.exit(0) }) {
   // Only the user may read the state folder: history holds copies of their documents.
   fs.mkdirSync(home, { recursive: true });
   fs.chmodSync(home, 0o700);
@@ -97,6 +127,7 @@ export async function startServer({ home, log }) {
     const info = { port: server.address().port, pid: process.pid, token, startedAt: new Date().toISOString() };
     writeServerFile(home, info);
     log.info('start', { port: info.port, pid: info.pid, version: VERSION, home });
+    stopWhenOrphaned(server, home, info.pid, orphanCheckMs, onOrphaned);
     return { server, info };
   } catch (error) {
     fs.rmSync(lockFile(home), { force: true });

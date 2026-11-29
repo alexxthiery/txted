@@ -4,11 +4,11 @@
 // contents from the server.
 
 import { EditorView } from '@codemirror/view';
-import { api, ApiError } from './api.js';
+import { api, ApiError } from '../logic/api.js';
 import { el } from './dom.js';
-import { outline, headingAtLine, paperOutline } from './outline.js';
-import { includesOf } from './texproject.js';
-import { dirname, basename, foldersDownTo, explorerRoot, sortEntries, SORT_ORDERS, ago, resolvePath } from './paths.js';
+import { outline, headingAtLine, paperOutline } from '../text/outline.js';
+import { includesOf } from '../text/texproject.js';
+import { dirname, basename, foldersDownTo, explorerRoot, sortEntries, SORT_ORDERS, ago, resolvePath } from '../text/paths.js';
 
 const VIEW_KEY = 'txted.sidebar';
 const FILES_KEY = 'txted.files';

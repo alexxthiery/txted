@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { undo } from '@codemirror/commands';
-import { setRaw } from '../src/decorations.js';
+import { setRaw } from '../src/state/decorations.js';
 import {
   commentAtSelection, commentTarget, addComment, changeComment, removeComment, stepIntoComment, DOCUMENT_CHANGED,
-} from '../src/edits.js';
+} from '../src/state/edits.js';
 import { editorState, fakeView, commentsOf, TEX } from './helpers.js';
 
 const text = (state) => state.doc.toString();

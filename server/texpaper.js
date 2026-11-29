@@ -10,9 +10,9 @@ import { readDocument } from './files.js';
 import { readDraft } from './drafts.js';
 import { loadConfig } from './config.js';
 import { InvalidInput } from './errors.js';
-import { listComments } from '../src/comments.js';
-import { outline } from '../src/outline.js';
-import { includesOf } from '../src/texproject.js';
+import { listComments } from '../src/text/comments.js';
+import { outline } from '../src/text/outline.js';
+import { includesOf } from '../src/text/texproject.js';
 
 /**
  * The LaTeX source files of the paper that `filePath` belongs to, each with what `describe(text, folder)`
@@ -53,7 +53,7 @@ export function projectComments(home, filePath) {
 
 /**
  * The structure of every file of the paper: its headings, and the lines where
- * it pulls in other files. `paperOutline` in src/outline.js puts them in reading order.
+ * it pulls in other files. `paperOutline` in src/text/outline.js puts them in reading order.
  * @returns {{root: string, files: {path: string, name: string, draft: boolean, headings: {level: number, title: string, line: number}[], includes: {path: string, line: number}[], problem?: string}[]}}
  *   lines are 0-based; `includes` hold absolute paths.
  */

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { draggedWidth } from '../src/resize.js';
+import { draggedWidth } from '../src/ui/resize.js';
 
 const LIMITS = { min: 160, max: 600 };
 

@@ -1,0 +1,67 @@
+/* The toolbar at the top, and the messages under it. */
+
+/* Toolbar */
+
+/* The folder path gives way first when the window narrows. */
+#toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 10px;
+  padding: 5px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+#file-name { font-weight: 600; }
+#file-path { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
+#file-state { color: var(--muted); font-size: 12px; }
+#file-state.dirty { color: var(--error); font-weight: 600; }
+#toolbar-buttons { display: flex; flex-wrap: wrap; gap: 5px 0; margin-left: auto; }
+.toolbar-group { display: flex; align-items: center; gap: 2px; }
+/* A thin line between two groups of buttons; an empty group (no preview for this file type) takes no room. */
+#toolbar-buttons .toolbar-group:not(:empty) ~ .toolbar-group:not(:empty) { margin-left: 8px; padding-left: 8px; border-left: 1px solid var(--border); }
+/* Toolbar buttons are quiet until pointed at; one that is switched on is tinted. */
+.toolbar-group button { padding: 3px 9px; border-color: transparent; border-radius: 6px; background: transparent; }
+.toolbar-group button:hover { border-color: transparent; background: color-mix(in srgb, var(--text) 8%, transparent); }
+.toolbar-group button.active { border-color: transparent; background: color-mix(in srgb, var(--accent) 15%, transparent); color: color-mix(in srgb, var(--accent) 72%, var(--text)); }
+/* Buttons that are alternatives of one choice sit in one trough; the chosen one is raised. */
+.toolbar-group.segmented:not(:empty) { gap: 2px; padding: 2px; border-radius: 8px; background: color-mix(in srgb, var(--text) 7%, transparent); }
+#toolbar-buttons .toolbar-group.segmented:not(:empty) { padding-left: 2px; margin: 0 8px; border-left: none; }
+#toolbar-buttons .toolbar-group.segmented:not(:empty) + .toolbar-group:not(:empty) { margin-left: 0; padding-left: 0; border-left: none; }
+.segmented button { padding: 2px 10px; }
+.segmented button.active, .segmented button.active:hover { background: var(--raised); color: var(--text); box-shadow: 0 0 0 1px var(--border), 0 1px 2px var(--shadow); }
+
+/* A narrow window: the folder path goes, the buttons get rows of their own under the file name. */
+@media (max-width: 900px) {
+  #file-path { display: none; }
+  #theme-switch { order: 1; margin-left: auto; }
+  #toolbar-buttons { order: 2; flex-basis: 100%; margin-left: 0; }
+}
+
+/* Theme switch: a small half-filled disc at the far right. */
+#theme-switch {
+  align-self: center;
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  border: 1.5px solid var(--muted);
+  border-radius: 50%;
+  background: linear-gradient(90deg, var(--muted) 50%, transparent 50%);
+  opacity: 0.75;
+}
+#theme-switch:hover { opacity: 1; border-color: var(--text); background: linear-gradient(90deg, var(--text) 50%, transparent 50%); }
+
+/* Banners */
+
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.banner span { flex: 1; }
+.banner-error { background: var(--error-bg); color: var(--error); }
+.banner-warning { background: var(--warning-bg); }
+.banner-info { background: var(--surface); }

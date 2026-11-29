@@ -17,25 +17,39 @@ In the editor the delimiters are hidden: the text is highlighted and the comment
 
 ## Install
 
-| Needed | Notes |
-|---|---|
-| Node 22.13 or later | Runs the server and the command line; `npm` comes with it. Nothing else is needed to run txted. |
-| TeX, optional | Only for the LaTeX preview: the `latexmk` and `synctex` programs, which come with TeX Live and MacTeX. |
-| A current browser | Checked in Chromium (Chrome) and in WebKit 18.5, the engine of Safari 18. Firefox should work but is not checked. |
-| macOS or Linux | Daily use is on macOS. On Linux, installing, building and the unit tests are checked, the browser side is not; the Finder launcher and the system save dialog are macOS only. Windows is not supported. |
-
-Clone or download this repository, then in its folder:
+On a Mac, from nothing to a working editor:
 
 ```bash
+# 1. Node (skip if `node --version` prints 22.13 or more). With Homebrew:
+brew install node
+
+# 2. txted
+git clone https://github.com/alexxthiery/txted.git
+cd txted
 npm ci       # installs the exact package versions of package-lock.json, then builds the page into dist/
 npm link     # puts the "txted" command on your PATH
-txted --help
+
+# 3. try it
+txted ~/Desktop/try.md
 ```
 
-`npm ci` refuses to install on a Node older than 22.13, instead of failing later.
-Without `npm link`, run `node bin/txted.js <file>` from the folder.
+A browser tab opens with the file.
+Select a few words, press `Cmd-K`, type a comment, press `Enter`; `Cmd-S` saves.
+The Split button shows the rendered preview beside the source.
 
-On macOS, to open files from Finder (right-click > Open With > Txted):
+| Needed | Notes |
+|---|---|
+| Node 22.13 or later | Runs the server and the command line; `npm` comes with it. Nothing else is needed to run txted. Without Homebrew, use the installer from [nodejs.org](https://nodejs.org). |
+| TeX, optional | Only for the LaTeX preview: the `latexmk` and `synctex` programs. [MacTeX](https://tug.org/mactex/) has both (`brew install --cask mactex-no-gui`); with the smaller BasicTeX, add `sudo tlmgr install latexmk`. |
+| A current browser | Checked in WebKit 18.5, the engine of Safari 18, and in Chromium (Chrome). Firefox should work but is not checked. |
+| macOS or Linux | Daily use is on macOS. On Linux, installing, the unit tests and the page (in WebKit and Chromium, in a container) are checked; the LaTeX preview and everyday desktop use are not. The Finder launcher and the system save dialog are macOS only. Windows is not supported. |
+
+- `npm ci` refuses to install on a Node older than 22.13, instead of failing later.
+- If `npm link` answers "permission denied" (Node from the nodejs.org installer), run `sudo npm link`.
+- Without `npm link`, run `node bin/txted.js <file>` from the folder.
+- Nothing is installed outside the project folder except the `txted` command; your settings, drafts and history go to `~/.txted/`.
+
+To open files from Finder (right-click > Open With > Txted):
 
 ```bash
 macos/make-app.sh  # builds ~/Applications/Txted.app
@@ -253,7 +267,7 @@ The packages below are needed to build the page.
 | `@codemirror/language` | the editor: syntax coloring | MIT |
 | `@codemirror/lang-markdown` | Markdown syntax in the source | MIT |
 | `@codemirror/legacy-modes` | LaTeX syntax in the source | MIT |
-| `@lezer/highlight` | syntax colors of the dark theme | MIT |
+| `@lezer/highlight` | syntax colors of the source editor | MIT |
 | `markdown-it` | Markdown to HTML for the preview | MIT |
 | `katex` | math in the preview; its fonts are built into `dist/app.css` | MIT |
 | `pdfjs-dist` | shows the PDF in the LaTeX preview (pdf.js, by Mozilla) | Apache 2.0 |
@@ -273,10 +287,31 @@ npm test       # unit tests (Node's test runner, no extra dependency)
 npm run check  # build, then test
 ```
 
-The code map is in [docs/dev/CODEMAP.md](docs/dev/CODEMAP.md); conventions for contributors and coding agents are in [AGENTS.md](AGENTS.md).
 The server is plain Node with no dependencies; the page is CodeMirror 6 bundled by esbuild.
 When the code is newer than the running server, the next `txted <file>` restarts it.
-On GitHub, every push installs from a clean checkout, builds and runs the tests on macOS and Linux (`.github/workflows/check.yml`).
+
+| To know | Read |
+|---|---|
+| Conventions, rules and the steps of a change, for contributors and coding agents | [AGENTS.md](AGENTS.md) |
+| Which file does what, the layers, the routes of the server | [docs/dev/CODEMAP.md](docs/dev/CODEMAP.md) |
+| Why things are the way they are, and what has bitten before | [docs/dev/AGENT_NOTES.md](docs/dev/AGENT_NOTES.md) |
+| The comment syntax, for programs that read or write comments | [docs/comment-format.md](docs/comment-format.md) |
+
+The page itself is checked in real browser engines, WebKit and Chromium, by the scripts in [checks/browser/](checks/browser/README.md).
+They need Playwright, which is installed separately in that folder and is not needed to use txted.
+On GitHub, every push installs from a clean checkout, builds and runs the unit tests on macOS and Linux (`.github/workflows/check.yml`).
+
+## Feedback
+
+Reports and wishes are welcome as [issues on GitHub](https://github.com/alexxthiery/txted/issues).
+For something that went wrong, say what you did, what you expected and what happened, and add:
+
+```bash
+txted --status   # server, version of the code, where the log is
+```
+
+together with your browser and its version.
+The log, `~/.txted/server.log`, records events and file paths, never the text of your documents; look at the paths before sharing it.
 
 ## Limits
 

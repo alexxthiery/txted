@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { defaultConfig, validateConfig, loadConfig, saveConfig, configFile } from '../server/config.js';
-import { formatComment } from '../src/comments.js';
+import { formatComment } from '../src/text/comments.js';
 import { tempDir } from './helpers.js';
 
 test('defaults are valid and write the documented comment syntax', () => {

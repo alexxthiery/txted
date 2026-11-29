@@ -2,7 +2,7 @@
 // clicked word, or the TeX of the clicked formula, found again in the source.
 // DOM reads only; choosing among several occurrences is locate.js.
 
-import { offsetOfWord } from './locate.js';
+import { offsetOfWord } from '../text/locate.js';
 
 /** The text node and offset under a click; browsers offer one of two functions for this. */
 function caretAt(event) {

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { outline, headingAtLine, paperOutline } from '../src/outline.js';
+import { outline, headingAtLine, paperOutline } from '../src/text/outline.js';
 import { MD, TEX } from './helpers.js';
 
 const md = (text) => outline(text, 'md', MD).map((h) => [h.level, h.title, h.line]);

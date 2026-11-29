@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { splitRatio, LAYOUTS } from '../src/preview.js';
+import { splitRatio, LAYOUTS } from '../src/ui/preview.js';
 
 test('splitRatio: the divider follows the pointer between the two panes', () => {
   // Panes span 100..1100 px; the ratio is the share of that width given to the source.

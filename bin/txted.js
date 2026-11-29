@@ -11,8 +11,8 @@ import { createLogger } from '../server/log.js';
 import { ROOT, VERSION } from '../server/server.js';
 import { startServer, readServerFile, recordStopped } from '../server/start.js';
 import { readDocument } from '../server/files.js';
-import { listComments } from '../src/comments.js';
-import { fileType } from '../src/filetypes.js';
+import { listComments } from '../src/text/comments.js';
+import { fileType } from '../src/text/filetypes.js';
 
 const USAGE = `txted ${VERSION} - Markdown/LaTeX editor with inline comments
 
@@ -48,8 +48,9 @@ async function runningServer() {
   }
 }
 
+/** When a file under `dir` was last changed, however deep: the date of a folder does not move when a file in it is edited. */
 function newestMtime(dir) {
-  return Math.max(...fs.readdirSync(dir).map((name) => fs.statSync(path.join(dir, name)).mtimeMs));
+  return Math.max(...fs.readdirSync(dir, { recursive: true }).map((name) => fs.statSync(path.join(dir, name)).mtimeMs));
 }
 
 function codeChangedSince(isoTime) {

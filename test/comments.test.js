@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseComments, listComments, formatComment, commentProblem, compileSyntax } from '../src/comments.js';
-import { fileType } from '../src/filetypes.js';
+import { parseComments, listComments, formatComment, commentProblem, compileSyntax } from '../src/text/comments.js';
+import { fileType } from '../src/text/filetypes.js';
 import { MD, TEX } from './helpers.js';
 
 // What a reader of the file sees: (commented text, comment).
@@ -58,9 +58,9 @@ test('markdown: unterminated comments are not reported', () => {
   assert.deepEqual(seen('plain text with ]] }} only', MD), []);
 });
 
-test('markdown: agrees with the /rewrite regex on text that parser accepts', () => {
-  // Independent reference: the pattern of ~/.claude/lib/text_rewrite.py,
-  // so files commented here stay readable by the /rewrite skill.
+test('markdown: agrees with a one-pattern reader on the text that such a reader accepts', () => {
+  // Independent reference: the regular expression a simple tool uses to read this
+  // syntax, so that files commented here stay readable without txted's parser.
   const reference = /\{\{(?!#)((?:(?!\[\[)(?!\}\}).)+?)\[\[(.+?)\]\]\s*\}\}/gs;
   const doc = [
     'Intro {{ first claim [[tighten]] }} then {{ jinja }} noise.',

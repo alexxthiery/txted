@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { blockAtLine, patchPlan, offsetOfWord, visualLines } from '../src/locate.js';
+import { blockAtLine, patchPlan, offsetOfWord, visualLines } from '../src/text/locate.js';
 
 // Blocks as the renderer returns them: source lines [from, to), 0-based.
 const BLOCKS = [{ from: 0, to: 1 }, { from: 2, to: 5 }, { from: 6, to: 7 }, { from: 9, to: 12 }];

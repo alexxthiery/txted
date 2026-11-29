@@ -108,3 +108,31 @@ test('the state folder is readable by its owner only', async (t) => {
   assert.equal(fs.statSync(home).mode & 0o777, 0o700);
   assert.equal(fs.statSync(serverFile(home)).mode & 0o777, 0o600);
 });
+
+test('a server that txted can no longer find stops by itself', async (t) => {
+  // Its record went away with the state folder (a reset, an uninstall, a test that cleaned up after
+  // itself): `txted --stop` cannot name it any more, and it would run on unseen. Sixty such servers,
+  // the oldest sixteen hours old, were found on one machine.
+  const home = tempDir(t);
+  let stopped = false;
+  const { server } = await startServer({ home, log: createLogger({ home }), orphanCheckMs: 15, onOrphaned: () => { stopped = true; } });
+  t.after(() => server.close());
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert.deepEqual([stopped, server.listening], [false, true], 'recorded: it keeps running');
+
+  fs.rmSync(serverFile(home));
+  for (let i = 0; i < 100 && !stopped; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual([stopped, server.listening], [true, false]);
+});
+
+test('a server replaced in the record by another one stops and leaves that record alone', async (t) => {
+  const home = tempDir(t);
+  let stopped = false;
+  const { server, info } = await startServer({ home, log: createLogger({ home }), orphanCheckMs: 15, onOrphaned: () => { stopped = true; } });
+  t.after(() => server.close());
+  const other = { ...info, pid: info.pid + 1, port: info.port + 1 };
+  fs.writeFileSync(serverFile(home), JSON.stringify(other));
+  for (let i = 0; i < 100 && !stopped; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(stopped, true);
+  assert.deepEqual(readServerFile(home), other);
+});

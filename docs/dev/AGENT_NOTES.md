@@ -1,25 +1,25 @@
 # Agent notes
 
-Working log for txted.
+Working log for txted: what was decided and why, what bit us, what is known to be missing.
 Keep it current: correct an entry that is no longer true instead of adding a contradicting one.
+"The owner" is the person who owns the repository and uses txted daily, in Safari on macOS.
 
 ## State (2026-11-29)
 
-- v1 of `docs/plans/txted-v1.md` is built, then simplified and hardened; see Decisions.
-- `npm run check` passes.
-- Layout and test coverage per layer: `docs/dev/CODEMAP.md`.
+- Works for daily use on macOS: Markdown and LaTeX editing with comments, both previews, drafts, history, sidebar, themes.
+- `npm run check` passes (299 unit tests). `node checks/browser/run.mjs` passes in WebKit 18.5 and Chromium (20 scripts, about 270 checks).
+- Layout of the code and what each layer may use: `docs/dev/CODEMAP.md`. How to work on it: `AGENTS.md`.
+- Not yet on GitHub when this was written; the workflow in `.github/` has never run.
 
 ## Not verified
 
 - Opening a file from Finder through `Txted.app` end to end.
   The app builds, is signed, declares its file types and starts `txted` with the right path; macOS then waits for the user to allow access to the Dropbox folder, which an agent session cannot answer.
 - The macOS save panel taking keyboard focus by itself. It opens above other windows in 0.4 s; whether typing works without a click first is unknown.
-- The page shell (`commands.js`, `popup.js`, `banners.js`, `panels.js`, `settings.js`, `main.js`) has no test in the repository.
-  It was checked with throwaway scripts driving a headless Chromium, kept outside the repository because a browser automation package is a new dependency the user has not approved.
-- Linux in real use. A clean `npm ci` and the unit tests pass there (Node 22 and 24, in a container, 2026-11-28), but no browser was driven and opening the tab through `xdg-open` was not exercised.
-- Firefox, real Safari (WebKit 18.5 was driven through Playwright: LaTeX preview, sidebar, themes, drafts, basic editing all pass), input-method composition in the comment box.
-- LaTeX preview: only pdfLaTeX was run for real; the XeLaTeX and LuaLaTeX flags, a project `latexmkrc`, bibliographies (BibTeX, biber) and pinch zoom on a real trackpad were not exercised. Checked in Chromium only.
-- `.github/workflows/check.yml` has never run: there is no remote yet. Its steps (`npm ci`, `npm test`) are the ones run by hand in the container.
+- Real Safari and a real trackpad. Everything was driven through Playwright's WebKit 18.5; pinch zoom, momentum scrolling while the preview corrects its scroll position, and Safari's pop-up blocker on link clicks were not tried by hand.
+- Firefox. Input-method composition in the comment box.
+- Linux in real use. In a container (Node 22, 2026-11-29) a clean `npm ci`, the unit tests and the browser checks pass in WebKit and Chromium; the LaTeX preview was not run there (no TeX in the container), nor was opening the tab through `xdg-open`, nor a real desktop.
+- LaTeX preview: only pdfLaTeX was run for real; the XeLaTeX and LuaLaTeX flags, a project `latexmkrc` and bibliographies (BibTeX, biber) were not exercised.
 
 ## Decisions
 
@@ -28,14 +28,14 @@ Keep it current: correct an entry that is no longer true instead of adding a con
 | Categories (`fix`, `?`, `note`) | removed; a comment is free text with one highlight color (`config.color`) | user: overkill |
 | Config schema | `version: 2`; no migration from 1 | no version 1 file existed outside test folders |
 | LaTeX syntax | `\cmt{text}{comment}` | compiles with `\newcommand{\cmt}[2]{#1}` |
-| Look of the Markdown preview (2026-11-29) | a typeset page: headings in the text face, formulas at 1.06 of the text size, tables with three rules and no grid, a short centred line for `---` | owner asked for a sleeker look; KaTeX's own 1.21 made formulas tower over Charter; easy to change back in the "Rendered Markdown" part of `style.css` |
+| Look of the Markdown preview (2026-11-29) | a typeset page: headings in the text face, formulas at 1.06 of the text size, tables with three rules and no grid, a short centred line for `---` | owner asked for a sleeker look; KaTeX's own 1.21 made formulas tower over Charter; easy to change back in `src/styles/markdown.css` |
 | Look of the toolbar (2026-11-29) | buttons without a frame until pointed at, a tint when switched on, Source / Split / Preview in one trough; below 900 px the folder path goes and the buttons take rows of their own | ten framed buttons read as clutter, and in a narrow window they ran off the right edge |
 | Source editor colors (2026-11-29) | own light set as well as the dark one: headings bold and not underlined, marks (`#`, `*`, backticks) and HTML comments grey | CodeMirror's default underlines headings and colors label comments orange |
 | Comment box | text field, Cancel, Add (Enter, Esc); editing adds Remove comment | user request |
 | Ways to comment | `Mod-k`, toolbar button, right-click on the selection | user request |
 | Save as | macOS save panel via `osascript`; typed path elsewhere | user asked for real navigation |
 | LaTeX preview | the real PDF: `latexmk` on the saved files, drawn with pdf.js, jumps through `synctex`; built on save, not while typing | exact output with every package; half-typed LaTeX would show errors all the time; a document is written only by an explicit save |
-| LaTeX build files | `~/.txted/build/<hash of the main file>/` (`-outdir`) | the documents live in Dropbox; `.aux` files there are noise |
+| LaTeX build files | `~/.txted/build/<hash of the main file>/` (`-outdir`) | documents often live in a synced folder (Dropbox, iCloud); `.aux` files there are noise |
 | Comments in the PDF | text in the comment color, through TeX code passed with `-usepretex`; the note itself is not shown | needs nothing in the document; a margin note breaks in floats, footnotes and math |
 | Comments panel, LaTeX | lists the whole paper by file; this file's group comes from the editor, the others from the server, which reads a draft in place of the file when there is one | owner: on a `main.tex` made of `\input` lines the panel was empty; a comment just added in another file must not be missing |
 | Outline, LaTeX | the whole paper in reading order; the server gives headings and `\input` lines per file (draft or disk), the page assembles them with the open file taken from the editor (`paperOutline`) | owner: on a `main.tex` made of `\input` lines the outline was empty; assembling in the page keeps the open file live without sending its text |
@@ -73,37 +73,51 @@ Keep it current: correct an entry that is no longer true instead of adding a con
 | Theme | light / dark by a small disc at the far right; follows the system until used; all colors are CSS variables | user request; a literal color in a rule would ignore the theme |
 | File order | a native drop-down in the Files header: Name, Last modified, Type; folders first; dates shown only when sorted by date | the standard control needs no explanation; the date makes the order self-evident |
 | Outline | a line scan (`outline.js`), not the Markdown parser | must work for LaTeX and when the preview is closed; runs on every edit |
+| Folders of `src/` (2026-11-29) | one per layer (`text`, `state`, `logic`, `ui`), and `test/layers.test.js` fails on an import that climbs a layer | the rule lived in lists of file names in two documents; the test found one real breach at once (the page logic imported the banners) |
+| Browser checks (2026-11-29) | in the repository, under `checks/browser/`, with a package file of their own holding Playwright | they protected every page change but lived in a temporary folder; the root `npm ci` installs nothing more than before |
+| Playwright version | pinned to 1.53.0 | it carries WebKit 18.5, the engine of the owner's Safari; a newer one would check a newer Safari |
 
 ## Gotchas
+
+### Editor and comments
 
 - CodeMirror merges adjacent edits made within 500 ms into one undo step; every programmatic change uses `isolateHistory.of('full')`. Test: `a comment change is its own undo step` in `test/edits.test.js`.
 - A comment object holds positions of the document it was parsed from. After any document change it is stale; `edits.js` refuses stale comments and targets (`DOCUMENT_CHANGED`). Applying one corrupted text before that check existed.
 - CodeMirror's word selection stops at a backslash, so in LaTeX `alpha` in `\alpha` is selected without it. `edits.js` extends the range over the backslash.
-- CodeMirror's state layer and `@codemirror/view` import fine in plain Node; only `EditorView` instances need a browser. That is what makes `decorations.js`, `edits.js` and `disk.js` unit-testable.
+- CodeMirror's state layer and `@codemirror/view` import fine in plain Node; only `EditorView` instances need a browser. That is what makes `src/state/` and `src/logic/` unit-testable.
 - CodeMirror commands call `dispatch` detached from the view: a stand-in view must not use `this` (`fakeView` in `test/helpers.js`).
 - An opaque `.cm-activeLine` background hides the selection, which is drawn behind the text. Keep it translucent.
-- Markdown mode styles `[[...]]` as a link; `style.css` resets that inside comments.
-- `activate` before `choose file name` in the save-panel script cost 2 s and did not bring the panel forward. Measured with a window-list poller: 2.4 s with, 0.4 s without.
-- In AppleScript, `display alert ... message` makes `message` unusable as a variable name.
-- A process started by a Finder-launched app blocks in `read()` on files under `~/Library/CloudStorage` until the user answers the macOS access prompt.
+- Markdown mode styles `[[...]]` as a link; `src/styles/editor.css` resets that inside comments.
+- Restoring a draft dispatches a change while the page is still being assembled: the editor's update listener in `main.js` ignores updates until `ready`.
+- The Find button runs whatever the editor has bound to `Mod-f` (`findAndReplace` in `commands.js`). Importing `openSearchPanel` would be plainer, but `@codemirror/search` is only installed as a dependency of `codemirror`; naming it in `package.json` is the owner's call. The bar is CodeMirror's own, restyled in `src/styles/editor.css`; the owner had found find and replace only by its key (2026-11-29).
+- The comment box appears with a short fade and slide, done with `opacity` and `transform` only: `popup.js` measures the box as soon as it is shown, and a scale would falsify its size.
+- The comment box moves the focus on Tab itself, round the box (`popup.js`): Safari, as it comes, does not stop at buttons, and the focus left the box.
+
+### Saving, drafts, the server
+
+- The draft timer is injected (`io.later`) so tests fire it themselves; a real timer would make them wait or leak.
+- An ordinary request sent while the page goes away is dropped by Safari (it logs "due to access control checks"): the draft of the last second of typing was lost on a quick reload. Drafts stored on `visibilitychange` are sent with `keepalive`, which browsers allow up to 64 kB.
+- "Is the code newer than the bundle, or than the running server?" looks at every file under `src/`, `server/` and `bin/`, however deep (`newestMtime` in `bin/txted.js`). The date of a folder does not move when a file in it is edited: when `src/` got sub-folders, edits went unnoticed until a test said so.
+- A long-running background server keeps serving old code. `txted <file>` restarts it when `bin/`, `server/` or `src/` is newer than its start time; `--foreground` does not.
 - `fetch` in Node refuses to set `Host`; the Host tests use `http.get`.
-- `t.after` hooks run after the temp directory of `tempDir(t)` is gone; do not touch its files there.
+
+### Markdown preview
+
 - markdown-it's list ranges include the blank line after the list; `mdpreview.js` trims it.
 - The cost of a big preview is the page elements, not the rendering: KaTeX html is about 2 kB per formula, 25 MB for 1 MB of math-heavy Markdown. Parsing the whole document on each redraw costs about 14 ms per MB and is not worth optimising yet; a Web Worker running `mdpreview.js` (it is pure) is the next step if it ever is.
-- A contrast check in the browser scripts found comment chips at 3.6:1 in the light theme (amber on pale amber); chip text is now mostly the text color. Worth re-running when colors change.
-- The panel's resizer comes after the panel in the page and is placed before it with `order`, so that `#panel[hidden] + .resizer` can hide it without `:has()`.
-- Restoring a draft dispatches a change while the page is still being assembled: the editor's update listener in `main.js` ignores updates until `ready`.
-- The draft timer is injected (`io.later`) so tests fire it themselves; a real timer would make them wait or leak.
-- `src/disk.js` is the largest module (save, save as, reload, watch); `saveAs` is the piece to move out next.
 - A flex item with padding does not get its exact `flex-grow` share: the split share is therefore set as an explicit width on the source pane (`#editor`), inside `#panes`, with the preview taking the rest.
-- Browser automation scrolls an element into view before clicking it; a check that reads a scroll position must not click something far away first.
-- A drawn block is a `display: flow-root` box so that its margins are inside it; otherwise an emptied placeholder is smaller than the drawn block and the page jumps.
 - Timing marks: `txted:preview-render`, `txted:preview-patch`, `txted:preview-reveal` (`performance.getEntriesByName`, or the browser's performance panel); `window.txted.preview` is the pane.
 - A block's html must not depend on its position or on other blocks, or the cache returns stale html. The two known dependencies are handled: comment notes are part of the key, and a change of reference-link definitions clears the cache.
 - `document.caretPositionFromPoint` and `caretRangeFromPoint` are both used in `mdclick.js`.
-- `npm install -g <git url>` does not work (npm 11.11): npm runs the inner install with the global flag, the build tool is not installed, and `prepare` fails with `esbuild: command not found`. Do not advertise it. What works, both checked: clone, `npm ci`, `npm link`; or `npm pack`, then `npm install -g txted-<version>.tgz`, which installs one package and downloads nothing.
-- In an installed copy the file dates come from unpacking, so `src/` can look newer than `dist/`. The "run npm run build" warning is therefore given only where `node_modules/` exists.
-- Checking a release by hand: copy what git would publish (`git ls-files -co --exclude-standard`) to a temp folder, then `npm ci && npm test` there, on macOS and in `docker run --user node node:22-slim`. As root, permission tests would not mean anything.
+- WebKit lays out every child that starts its own formatting context again on each layout pass (`display: flow-root`, `overflow: hidden`, `contain: layout`, a flex container: all measured), about 16 microseconds each. With 2000 `.pv-block` elements that was 33 ms for every keystroke in the source and for every preview redraw, and 24 frames per second when scrolling the preview; Chromium does not have this cost. The blocks are plain blocks now, with a hair of padding to keep margins inside. Do not put such a rule on the items of a long list.
+- A drawn Markdown block is rarely as tall as its placeholder was, so drawing blocks above the visible part moves the text. `mdview.js` holds a visible block still itself (the cursor's, else the one at the top edge): the browser's own scroll anchoring gives up when the anchor is the placeholder that changes, which left the cursor's block out of view after a far jump and made text jump by up to 80 px per frame when scrolling up in WebKit.
+- One call of an IntersectionObserver callback can report the same element twice, near and then far, when the page was busy. Acting on each report in turn left a far block drawn for good: `mdview.js` keeps the last report per block.
+- The Markdown renderer marks the first item of each list (`first`), and that is part of the block's key: items are separate blocks, so without it a list that follows another list had no space above it.
+- Links and pictures in the Markdown preview (2026-11-29): an address without a scheme is a file relative to the document (`links.js`), never a page of the txted server. Before, the browser asked the server for it and the owner got `{"error":"no such route: GET /plot.py"}`; a web link replaced the editor tab. `followlink.js` catches the click in the capture phase, before the pane's handler takes it for a jump to the source. Local files that are not documents come through `GET /api/view`, which must never serve HTML as HTML: the page's origin holds the cookie that writes files. An address that starts with `/` is a file path too, so a document cannot link to a route of the server.
+- `window.open` must be called in the click handler itself, not after an `await`: Safari blocks a tab opened later. That is why a missing file is reported by the opened tab (plain text from the server) and not checked first by the page.
+
+### LaTeX preview and the PDF
+
 - TeX does not create folders: with `-outdir`, `\include{sections/x}` fails on `sections/x.aux` unless `sections/` exists in the build folder. `latex.js` creates them from the include graph.
 - latexmk does not rerun after a failed build when no source changed ("Nothing to do", exit 12); the log of the failed run is still there and is parsed again. It also does not notice a change of `-usepretex` (the comment color).
 - TeX records the folder it ran in with links resolved (`/private/var` for `/var`, the CloudStorage path for `~/Dropbox`). `synctex view` is therefore asked with a path relative to that folder, and `toSource` translates the answer back to the spelling the editor uses.
@@ -115,29 +129,46 @@ Keep it current: correct an entry that is no longer true instead of adding a con
 - Notes: the open file's comments come from the editor and their lines are mapped to the saved text (`lineMap`), so a place looked up once stays valid while typing. A redraw is skipped when the notes would be the same (`sameNotes`), and at most one happens per frame.
 - Notes after a build: every line is located again (60 lines take 0.3 s on a 98-page paper), and meanwhile the notes stay at their places in the previous PDF (`placedNotes`). Forgetting the places at once made the notes vanish for 0.2 s at every save, the pages jump to full width and back, and the pane scroll. `papernotes.js` sends one places request at a time: the server starts a process per line, and a second request for the same lines would double that.
 - When the notes column appears or goes, the pages change size: `pdfnotes.js` keeps the reading place the way zoom does. Zoom scales the page, not the column.
-- An ordinary request sent while the page goes away is dropped by Safari (it logs "due to access control checks"): the draft of the last second of typing was lost on a quick reload. Drafts stored on `visibilitychange` are sent with `keepalive`, which browsers allow up to 64 kB.
 - A click on a PDF link must not reach the pane's click handler (which goes to the source) and must not take the focus from the editor: `pdflinks.js` stops the click and prevents the default of `mousedown`.
 - pdf.js is imported from `pdfjs-dist/legacy/build/` (library and worker). The standard build calls `Map.prototype.getOrInsertComputed`, which Safari 18.5 lacks: the preview failed there with "getOrInsertComputed is not a function" (found by the owner, 2026-11-28). The legacy build carries its own polyfills.
-- A WebKit of a given Safari version: install the Playwright release that shipped it (1.53.0 has WebKit 18.5) in a scratch folder. Never start `/Applications/Safari.app` itself from a script: it opens on the owner's screen.
-- `pdfjs-dist` declares Node `>=22.13`, and `engine-strict` applies to dependencies too: hence `engines.node` here. It also brings an optional native package (`@napi-rs/canvas`, about 28 MB) that the build never uses.
 - A preview that follows the disk must not be scrolled by typing or by a save: `preview.js` skips `cursorMoved()` after a refresh for it, and `texview.js` scrolls after a build only for the first PDF.
-- The browser scripts act faster than a person: a click right after another races with the reveal of the first. Wait before the next step.
 - The mark of the cursor's line in the PDF is asked for at once when the cursor moves after a pause, and once more when it stops if it kept moving (`reveal` in `texview.js`). A fixed 120 ms wait before every lookup made the mark trail each click by 150 ms; it now takes about 30 ms.
-- WebKit lays out every child that starts its own formatting context again on each layout pass (`display: flow-root`, `overflow: hidden`, `contain: layout`, a flex container: all measured), about 16 microseconds each. With 2000 `.pv-block` elements that was 33 ms for every keystroke in the source and for every preview redraw, and 24 frames per second when scrolling the preview; Chromium does not have this cost. The blocks are plain blocks now, with a hair of padding to keep margins inside. Do not put such a rule on the items of a long list.
-- A drawn Markdown block is rarely as tall as its placeholder was, so drawing blocks above the visible part moves the text. `mdview.js` holds a visible block still itself (the cursor's, else the one at the top edge): the browser's own scroll anchoring gives up when the anchor is the placeholder that changes, which left the cursor's block out of view after a far jump and made text jump by up to 80 px per frame when scrolling up in WebKit.
-- One call of an IntersectionObserver callback can report the same element twice, near and then far, when the page was busy. Acting on each report in turn left a far block drawn for good: `mdview.js` keeps the last report per block.
-- Measured and left alone (2026-11-29, WebKit 18.5): page load (editor ready 52 ms after navigation, although `app.js` is 3 MB and not cached: minifying would gain nothing); typing in a LaTeX file with 110 notes, the Comments panel and the outline open (2 to 3 ms per keystroke); the server finding the main document on every request (4 ms for a paper of 207 files); scrolling and zooming the PDF. Cancelling pdf.js drawings of pages that were scrolled past was tried and removed: no measurable gain, a page draws in 16 to 30 ms.
-- A probe at a fixed height of the PDF pane can land in the gap between two pages and report a blank page that is not there. It did, for a whole round of measurements.
-- The Find button runs whatever the editor has bound to `Mod-f` (`findAndReplace` in `commands.js`). Importing `openSearchPanel` would be plainer, but `@codemirror/search` is only installed as a dependency of `codemirror`; naming it in `package.json` is the owner's call. The bar is CodeMirror's own, restyled in `style.css`; the owner had found find and replace only by its key (2026-11-29).
-- Links and pictures in the Markdown preview (2026-11-29): an address without a scheme is a file relative to the document (`links.js`), never a page of the txted server. Before, the browser asked the server for it and the owner got `{"error":"no such route: GET /plot.py"}`; a web link replaced the editor tab. `followlink.js` catches the click in the capture phase, before the pane's handler takes it for a jump to the source. Local files that are not documents come through `GET /api/view`, which must never serve HTML as HTML: the page's origin holds the cookie that writes files. An address that starts with `/` is a file path too, so a document cannot link to a route of the server.
-- `window.open` must be called in the click handler itself, not after an `await`: Safari blocks a tab opened later. That is why a missing file is reported by the opened tab (plain text from the server) and not checked first by the page.
-- A browser script that dies before its `txted --stop` leaves its server running, and the next script reuses it even with another `TXTED_BIN`: the code is not newer than that server. Three runs "of the new code" tested the old one this way. Stop the scratch server before comparing two working copies.
-- The Markdown renderer marks the first item of each list (`first`), and that is part of the block's key: items are separate blocks, so without it a list that follows another list had no space above it.
-- Colors and backgrounds now fade over 0.12 s (buttons, notes, the marker of the cursor's block). A script that reads a computed color right after switching the theme reads a value in between: wait first. With "reduce motion" set in the system, nothing fades.
-- The comment box appears with a short fade and slide, done with `opacity` and `transform` only: `popup.js` measures the box as soon as it is shown, and a scale would falsify its size.
-- The comment box moves the focus on Tab itself, round the box (`popup.js`): Safari, as it comes, does not stop at buttons, and the focus left the box.
 - A `synctex` lookup that ran out of time is not remembered (`places` in `latex.js`); "this line is not in the PDF" is, until the next build.
-- A long-running background server keeps serving old code. `txted <file>` restarts it when `bin/`, `server/` or `src/` is newer than its start time; `--foreground` does not.
+
+### Look
+
+- A contrast check in the browser scripts found comment chips at 3.6:1 in the light theme (amber on pale amber); chip text is now mostly the text color. Worth re-running when colors change.
+- The panel's resizer comes after the panel in the page and is placed before it with `order`, so that `#panel[hidden] + .resizer` can hide it without `:has()`.
+- Colors and backgrounds now fade over 0.12 s (buttons, notes, the marker of the cursor's block). A script that reads a computed color right after switching the theme reads a value in between: wait first. With "reduce motion" set in the system, nothing fades.
+
+### macOS
+
+- `activate` before `choose file name` in the save-panel script cost 2 s and did not bring the panel forward. Measured with a window-list poller: 2.4 s with, 0.4 s without.
+- In AppleScript, `display alert ... message` makes `message` unusable as a variable name.
+- A process started by a Finder-launched app blocks in `read()` on files under `~/Library/CloudStorage` until the user answers the macOS access prompt.
+
+### Installing and packaging
+
+- `npm install -g <git url>` does not work (npm 11.11): npm runs the inner install with the global flag, the build tool is not installed, and `prepare` fails with `esbuild: command not found`. Do not advertise it. What works, both checked: clone, `npm ci`, `npm link`; or `npm pack`, then `npm install -g txted-<version>.tgz`, which installs one package and downloads nothing.
+- In an installed copy the file dates come from unpacking, so `src/` can look newer than `dist/`. The "run npm run build" warning is therefore given only where `node_modules/` exists.
+- Checking a release by hand: copy what git would publish (`git ls-files -co --exclude-standard`) to a temp folder, then `npm ci && npm test` there, on macOS and in `docker run --user node node:22-slim`. As root, permission tests would not mean anything.
+- `pdfjs-dist` declares Node `>=22.13`, and `engine-strict` applies to dependencies too: hence `engines.node` here. It also brings an optional native package (`@napi-rs/canvas`, about 28 MB) that the build never uses.
+
+### Tests, browser checks and measuring
+
+- `t.after` hooks run after the temp directory of `tempDir(t)` is gone; do not touch its files there.
+- Browser automation scrolls an element into view before clicking it; a check that reads a scroll position must not click something far away first.
+- The browser scripts act faster than a person: a click right after another races with the reveal of the first. Wait before the next step.
+- A probe at a fixed height of the PDF pane can land in the gap between two pages and report a blank page that is not there. It did, for a whole round of measurements.
+- Measured and left alone (2026-11-29, WebKit 18.5): page load (editor ready 52 ms after navigation, although `app.js` is 3 MB and not cached: minifying would gain nothing); typing in a LaTeX file with 110 notes, the Comments panel and the outline open (2 to 3 ms per keystroke); the server finding the main document on every request (4 ms for a paper of 207 files); scrolling and zooming the PDF. Cancelling pdf.js drawings of pages that were scrolled past was tried and removed: no measurable gain, a page draws in 16 to 30 ms.
+- Each browser check starts a server of its own, with a state folder of its own, and stops it however the script ends (`checks/browser/lib.mjs`). Before that, a script that died left its server running and the next run was served by it: three runs "of the new code" tested the old one.
+- In a headless WebKit the browser's own context menu stays open after a right-click that the page does not take, and swallows the next right-click. `suite/right-click.mjs` does those steps last.
+- A check that asks "which block is at this height?" breaks when the edge between two blocks sits on that height. Measure the same block again instead (`suite/long-document.mjs`).
+- Playwright sends the letter as written: `Control+Shift+s` arrives with a lower-case `s` and Shift held, which no keyboard produces. On a Mac CodeMirror looks at the key code and it works; on Linux it sees `Ctrl-s` and saves. Write `${MOD}+Shift+S`.
+- A test hook added with `t.after` after `tempDir(t)` runs when the temp folder is already gone. One such hook was to stop a server: `txted --stop` found no record, and every `npm test` left a server running (sixty were alive on the owner's machine, the oldest for sixteen hours). The tests now stop servers first (`stopBeforeCleanup`), and a server that finds its record gone stops by itself within 15 s (`stopWhenOrphaned` in `server/start.js`).
+- A file made read-only does not stop root from writing to it: the test of a failed save skips itself as root, as in most containers.
+- A limit in milliseconds or in pixels that holds on one machine fails on another (a container is slower, its fonts differ). Checks judge what txted decides (was the lookup asked at once?), with loose limits only against a collapse.
+- Never start `/Applications/Safari.app` itself from a script: it opens on the screen of whoever is at the machine. WebKit through Playwright is the stand-in.
 
 ## Known limits, left as they are
 
@@ -147,7 +178,7 @@ Keep it current: correct an entry that is no longer true instead of adding a con
 - Snapshot files are created with default permissions; they are protected by the folder (`0700`), not individually.
 - The 50 MB request limit (413) and the display helpers in `panels.js` have no test.
 - A parsed comment calls its text `text` and its comment `body`; `txted comments` prints the latter as `comment`.
-- `server/server.js` and `src/disk.js` sit slightly above the 200-line target.
+- Above the 200-line target: `src/main.js` (240 lines, the wiring of the page), `src/logic/disk.js` (218), and `sidebar.js`, `mdview.js`, `texview.js`, `server/latex.js` by a few lines each.
 - Markdown preview: no footnotes; a comment whose text spans several blocks is highlighted only in its first block; a comment inside an image description shows no note; a link to a heading of the same document (`#section`) goes nowhere.
 - Markdown preview: a huge table or a huge unbroken paragraph is one block and costs a third to two thirds of a second per redraw. Rows as blocks, with column widths taken from the source, would fix tables.
 - The browser's find does not see preview blocks that are not drawn.
@@ -162,12 +193,13 @@ Keep it current: correct an entry that is no longer true instead of adding a con
 - LaTeX: instant typeset preview of the formula under the cursor with KaTeX, using the macros of the preamble (the PDF only follows saves).
 - LaTeX: compile while typing, from a shadow copy of the changed file; error marks in the editor gutter; a text layer in the PDF.
 - `server/latex.js` (204 lines) holds builds and lookups; the lookups (`places`, `toSource`) are the part to move out.
-- `src/sidebar.js` is at 208 lines since the paper-wide outline; the file tree is the part to move out.
+- `src/ui/sidebar.js` is at 208 lines since the paper-wide outline; the file tree is the part to move out. In `src/logic/disk.js`, `saveAs` is.
 - `txted comments <file>` lists one file; a whole-paper listing for agents would reuse `server/texpaper.js`.
 - Commenting from the rendered side: select text in the preview, press the comment key.
-- A browser test suite in the repository, if a browser automation dependency becomes acceptable.
-- Teach `/rewrite` to accept `}}` inside the commented text.
 - `.desktop` launcher for Linux.
 - One-line install: a workflow that attaches the `npm pack` tarball to a GitHub release, so that `npm install -g <tarball url>` works with no build on the user's side.
-- Dark theme, Vim keys, quick-open for multi-file papers.
+- Vim keys, quick-open for multi-file papers.
+- A "Keys" entry in the side panel listing the shortcuts: several features have no button (see the table in `README.md`).
+- A link to a heading of the same document (`#section`) could jump to it in the preview.
+- The browser checks in the GitHub workflow, at least in Chromium.
 - A folder browser inside the page for Save as, if the system panel's focus behaviour turns out to be annoying.

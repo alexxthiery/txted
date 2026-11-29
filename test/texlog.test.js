@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseLog, changedSources } from '../src/texlog.js';
-import { parseView, parseEdit } from '../src/synctex.js';
+import { parseLog, changedSources } from '../src/text/texlog.js';
+import { parseView, parseEdit } from '../src/text/synctex.js';
 
 // Taken from a real pdflatex log (-file-line-error), shortened.
 const LOG = `This is pdfTeX, Version 3.141592653

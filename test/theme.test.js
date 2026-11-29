@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickTheme, otherTheme } from '../src/theme.js';
+import { pickTheme, otherTheme } from '../src/ui/theme.js';
 
 test('pickTheme: the system setting decides until the user has chosen', () => {
   assert.equal(pickTheme(null, true), 'dark');

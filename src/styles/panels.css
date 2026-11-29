@@ -1,0 +1,78 @@
+/* The panels at the sides: comments, history and settings on the right; file tree and outline on the left. */
+
+/* Side panel: comments, history, settings */
+
+#panel {
+  order: 3; /* after its resizer, which follows it in the page so that hiding the panel hides both */
+  width: var(--panel-width, 330px);
+  flex: none;
+  overflow-y: auto;
+  padding: 14px;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+}
+#panel h2 { margin: 0 0 10px; font-size: 13px; font-weight: 600; }
+.panel-note { margin: 8px 0; color: var(--muted); font-size: 12px; }
+
+.panel-item {
+  margin-bottom: 8px;
+  padding: 7px 9px;
+  background: var(--control);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: border-color 0.12s;
+}
+.panel-item:hover { border-color: var(--muted); }
+.panel-item-comment, .panel-item-comment:hover { border-left: 3px solid var(--cmt); }
+/* Comments of a paper made of several files: one heading per file. */
+.panel-file { display: flex; justify-content: space-between; gap: 8px; margin: 14px 0 5px; font-size: 12px; font-weight: 600; color: var(--muted); cursor: pointer; overflow-wrap: anywhere; }
+.panel-file:hover { color: var(--text); }
+.panel-file.current { color: var(--text); cursor: default; }
+h2 + .panel-file { margin-top: 0; }
+.panel-item-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; }
+.panel-remove { padding: 0 6px; border: none; background: none; color: var(--muted); font-size: 15px; line-height: 1; }
+.panel-remove:hover { color: var(--error); }
+.panel-quote { margin: 3px 0; font-family: var(--editor-font); font-size: 12px; overflow-wrap: anywhere; }
+.panel-comment { color: var(--muted); overflow-wrap: anywhere; }
+
+#panel fieldset { margin: 0 0 10px; padding: 8px 10px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--control); }
+#panel legend { padding: 0 4px; font-weight: 600; }
+#panel input[type="text"] { width: 100%; padding: 3px 6px; border: 1px solid var(--border); border-radius: 4px; font: inherit; background: var(--bg); }
+#panel input.mono { font-family: var(--editor-font); }
+.settings-row { display: block; margin-bottom: 6px; }
+.settings-row span { display: block; margin-bottom: 2px; color: var(--muted); font-size: 12px; }
+.settings-check { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.settings-color, .settings-width { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.settings-width input { width: 64px; padding: 3px 6px; border: 1px solid var(--border); border-radius: 4px; font: inherit; background: var(--bg); }
+.settings-color input[type="color"] { flex: none; width: 30px; height: 24px; padding: 0; border: 1px solid var(--border); border-radius: 4px; background: none; }
+.settings-buttons { display: flex; gap: 8px; }
+.settings-save { background: var(--text); border-color: var(--text); color: var(--bg); }
+.settings-status { min-height: 1.4em; margin: 8px 0; font-size: 12px; color: var(--muted); }
+.settings-status.error { color: var(--error); }
+
+/* Left sidebar: file tree and outline */
+
+#sidebar {
+  width: var(--sidebar-width, 250px);
+  flex: none;
+  overflow-y: auto;
+  padding: 12px 6px 30vh;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+}
+#sidebar h2 { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 6px 8px; font-size: 13px; font-weight: 600; }
+#sidebar h2 span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sidebar h2 button { padding: 1px 8px; font-weight: 400; }
+#sidebar h2 button:disabled { opacity: 0.4; cursor: default; }
+/* Sort order of the file tree: a plain, small drop-down. */
+#sidebar h2 select { max-width: 9em; padding: 1px 2px; border: 1px solid var(--border); border-radius: 5px; font: 400 12px var(--ui-font); color: var(--muted); }
+.side-item { display: flex; align-items: center; padding: 3px 8px; border-radius: 5px; cursor: pointer; white-space: nowrap; transition: background-color 0.1s; }
+.side-name { overflow: hidden; text-overflow: ellipsis; }
+.side-age { margin-left: auto; padding-left: 8px; color: var(--muted); font-size: 11px; font-weight: 400; }
+.side-item:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.side-item.current { background: color-mix(in srgb, var(--accent) 16%, transparent); font-weight: 600; }
+/* A folder shows a small triangle, pointing down when open. */
+.side-dir::before { content: ''; flex: none; display: inline-block; margin-right: 6px; border: 4px solid transparent; border-left-color: var(--muted); border-right-width: 0; vertical-align: middle; }
+.side-dir.open::before { transform: rotate(90deg); }
+.side-draft { flex: none; display: inline-block; width: 7px; height: 7px; margin-left: 7px; border-radius: 50%; background: var(--error); vertical-align: middle; }

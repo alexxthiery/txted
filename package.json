@@ -3,6 +3,8 @@
   "version": "0.1.0",
   "description": "Small Markdown/LaTeX editor with inline, agent-readable comments",
   "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/alexxthiery/txted.git" },
+  "bugs": { "url": "https://github.com/alexxthiery/txted/issues" },
   "type": "module",
   "private": true,
   "bin": {

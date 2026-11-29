@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createMarkdownRenderer } from '../src/mdpreview.js';
-import { parseComments } from '../src/comments.js';
+import { createMarkdownRenderer } from '../src/text/mdpreview.js';
+import { parseComments } from '../src/text/comments.js';
 import { MD } from './helpers.js';
 
 // A stand-in for KaTeX that shows exactly what it was given.

@@ -1,7 +1,7 @@
 // Following a link of a rendered document. Where a link leads is links.js;
 // this opens it. DOM only.
 
-import { linkTarget, viewUrl } from './links.js';
+import { linkTarget, viewUrl } from '../text/links.js';
 
 /** With Cmd or Ctrl held, a document opens in a new tab. */
 function followLink(target, event, openDocument) {

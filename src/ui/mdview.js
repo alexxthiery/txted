@@ -18,10 +18,10 @@
 // slow scrolling, and slower typing in the source next to it.
 
 import 'katex/dist/katex.min.css';
-import { createMarkdownRenderer } from './mdpreview.js';
-import { blockAtLine, patchPlan, visualLines } from './locate.js';
+import { createMarkdownRenderer } from '../text/mdpreview.js';
+import { blockAtLine, patchPlan, visualLines } from '../text/locate.js';
 import { clickedWord } from './mdclick.js';
-import { imageAddress } from './links.js';
+import { imageAddress } from '../text/links.js';
 import { followLinksIn } from './followlink.js';
 import { el } from './dom.js';
 
@@ -31,7 +31,7 @@ const CHAR_PX = 8; // rough width of a character, for placeholder heights only
 
 /**
  * @param {HTMLElement} container  scrollable element that receives one child per block
- * @param {() => import('./comments.js').Syntax} getSyntax  comment syntax in use
+ * @param {() => import('../text/comments.js').Syntax} getSyntax  comment syntax in use
  * @param {object} context
  * @param {string} context.path  the open document: links and pictures are relative to it
  * @param {(file: string, line: number) => void} context.jump  open another file in this tab

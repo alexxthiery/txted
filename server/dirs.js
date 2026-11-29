@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { InvalidInput } from './errors.js';
-import { isDocument } from '../src/filetypes.js';
+import { isDocument } from '../src/text/filetypes.js';
 
 const SKIPPED = new Set(['node_modules']);
 const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });

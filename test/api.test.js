@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { api, ApiError } from '../src/api.js';
+import { api, ApiError } from '../src/logic/api.js';
 
 // Replace the global fetch for one test; record what was requested.
 function stubFetch(t, respond) {

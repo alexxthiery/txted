@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { EditorState } from '@codemirror/state';
 import { history } from '@codemirror/commands';
-import { commentExtension, commentField } from '../src/decorations.js';
+import { commentExtension, commentField } from '../src/state/decorations.js';
 
 /** A temporary directory removed when the test ends. */
 export function tempDir(t) {

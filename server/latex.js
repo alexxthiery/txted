@@ -1,7 +1,7 @@
 // LaTeX builds for the preview: runs latexmk on the main document of a file,
 // keeps every build file under the state folder, reports the errors, and
 // answers lookups between a source line and a place in the PDF (synctex).
-// Node built-ins only. Text rules are in src/tex*.js and src/synctex.js.
+// Node built-ins only. Text rules are in src/text/ (texproject.js, texlog.js, synctex.js).
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,9 +9,9 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { findProject } from './texroot.js';
 import { loadConfig } from './config.js';
-import { magicProgram, pretexFor } from '../src/texproject.js';
-import { parseLog, changedSources } from '../src/texlog.js';
-import { parseView, parseEdit } from '../src/synctex.js';
+import { magicProgram, pretexFor } from '../src/text/texproject.js';
+import { parseLog, changedSources } from '../src/text/texlog.js';
+import { parseView, parseEdit } from '../src/text/synctex.js';
 
 // Where TeX is usually installed. A server started from Finder has a bare PATH.
 const TEX_FOLDERS = ['/Library/TeX/texbin', '/usr/local/bin', '/opt/homebrew/bin', '/usr/bin'];

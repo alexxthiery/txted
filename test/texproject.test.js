@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { includesOf, magicRoot, magicProgram, isRootDocument, pretexFor } from '../src/texproject.js';
+import { includesOf, magicRoot, magicProgram, isRootDocument, pretexFor } from '../src/text/texproject.js';
 import { TEX } from './helpers.js';
 
 test('includesOf lists the files a LaTeX text pulls in, with the extension TeX would add', () => {

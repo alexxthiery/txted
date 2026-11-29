@@ -2,7 +2,7 @@
 // The form edits a copy of the config; Save sends it to the server, which is
 // the only place settings are validated. Its error message is shown as is.
 
-import { api } from './api.js';
+import { api } from '../logic/api.js';
 import { el } from './dom.js';
 
 const FILE_TYPE_LABELS = { md: 'Markdown', tex: 'LaTeX' };
