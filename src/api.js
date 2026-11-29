@@ -8,14 +8,18 @@ export class ApiError extends Error {
   }
 }
 
-/** Call the JSON API. Resolves with the response body, rejects with ApiError. */
-export async function api(method, route, query = {}, body) {
+/**
+ * Call the JSON API. Resolves with the response body, rejects with ApiError.
+ * `keepalive`: let the request finish after the page is gone (browsers allow it up to 64 kB in all).
+ */
+export async function api(method, route, query = {}, body, { keepalive = false } = {}) {
   let response;
   try {
     response = await fetch(`${route}?${new URLSearchParams(query)}`, {
       method,
       headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
+      keepalive,
     });
   } catch {
     throw new ApiError(0, 'cannot reach the txted server');

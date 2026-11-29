@@ -1,6 +1,7 @@
 // Markdown previewer: draws the blocks of mdpreview.js into a container and
 // maps between them and source lines. DOM only; rendering and positions are
-// the pure functions of mdpreview.js and locate.js.
+// the pure functions of mdpreview.js and locate.js; mdclick.js finds the
+// clicked word.
 //
 // A previewer is what the preview pane (preview.js) works with:
 //   update(text)       redraw for this document text
@@ -18,39 +19,26 @@
 
 import 'katex/dist/katex.min.css';
 import { createMarkdownRenderer } from './mdpreview.js';
-import { blockAtLine, patchPlan, offsetOfWord, visualLines } from './locate.js';
+import { blockAtLine, patchPlan, visualLines } from './locate.js';
+import { clickedWord } from './mdclick.js';
+import { imageAddress } from './links.js';
+import { followLinksIn } from './followlink.js';
 import { el } from './dom.js';
 
 const DRAW_MARGIN_PX = 1500; // blocks this close to the visible part are drawn ahead of scrolling
 const DRAW_AT_ONCE = 20; // after an edit, at most this many new blocks are drawn without waiting
 const CHAR_PX = 8; // rough width of a character, for placeholder heights only
 
-/** The text node and offset under a click; browsers offer one of two functions for this. */
-function caretAt(event) {
-  if (document.caretPositionFromPoint) {
-    const position = document.caretPositionFromPoint(event.clientX, event.clientY);
-    return position && { node: position.offsetNode, offset: position.offset };
-  }
-  const range = document.caretRangeFromPoint?.(event.clientX, event.clientY);
-  return range && { node: range.startContainer, offset: range.startOffset };
-}
-
-/** The word around `offset` in `text`, and how far into it the offset is. */
-function wordAround(text, offset) {
-  const isWord = (char) => char !== undefined && /[\p{L}\p{N}_]/u.test(char);
-  let start = offset;
-  let end = offset;
-  while (isWord(text[start - 1])) start--;
-  while (isWord(text[end])) end++;
-  return { word: text.slice(start, end), inside: offset - start };
-}
-
 /**
  * @param {HTMLElement} container  scrollable element that receives one child per block
  * @param {() => import('./comments.js').Syntax} getSyntax  comment syntax in use
+ * @param {object} context
+ * @param {string} context.path  the open document: links and pictures are relative to it
+ * @param {(file: string, line: number) => void} context.jump  open another file in this tab
  */
-export function createMarkdownView(container, getSyntax) {
-  const renderer = createMarkdownRenderer();
+export function createMarkdownView(container, getSyntax, { path, jump }) {
+  const renderer = createMarkdownRenderer({ imageUrl: (src) => imageAddress(src, path) });
+  followLinksIn(container, path, jump); // a click on a link follows it, and is not a jump to the source
   let blocks = [];
   let lines = [];
   const drawn = new WeakSet(); // elements that hold their block's html
@@ -74,18 +62,50 @@ export function createMarkdownView(container, getSyntax) {
     drawn.delete(element);
   }
 
-  const observer = new IntersectionObserver((entries) => {
+  /** Index of the first block that reaches below the top edge of the pane; -1 when there is none. */
+  function firstInView() {
+    let low = 0;
+    let high = container.children.length - 1;
+    let first = -1;
+    while (low <= high) { // blocks are stacked top to bottom: binary search
+      const middle = (low + high) >> 1;
+      const element = container.children[middle];
+      if (element.offsetTop + element.offsetHeight > container.scrollTop) {
+        first = middle;
+        high = middle - 1;
+      } else {
+        low = middle + 1;
+      }
+    }
+    return first;
+  }
+
+  /** A block the reader can see: the one that holds the cursor when it is in view, else the one at the top of the pane. */
+  function blockInView() {
+    const here = container.querySelector('.pv-here');
+    const box = here?.getBoundingClientRect();
+    const pane = container.getBoundingClientRect();
+    return box && box.bottom > pane.top && box.top < pane.bottom ? here : container.children[firstInView()];
+  }
+
+  const observer = new IntersectionObserver((reports) => {
     const selection = document.getSelection();
+    // A block that came near and left again before this ran is reported twice: only where it is now counts.
+    const entries = [...new Map(reports.map((entry) => [entry.target, entry])).values()];
     // Measure everything first, then change the page: mixing the two makes the browser lay out repeatedly.
     const leaving = entries
       .filter((entry) => !entry.isIntersecting && drawn.has(entry.target) && !entry.target.contains(selection.anchorNode))
       .map((entry) => ({ element: entry.target, index: indexOf(entry.target), height: entry.target.offsetHeight }))
       .filter((item) => item.index !== -1);
+    const steady = blockInView();
+    const top = steady?.getBoundingClientRect().top;
     for (const { element, index, height } of leaving) undraw(element, blocks[index].key, height);
     for (const entry of entries) {
       const index = entry.isIntersecting ? indexOf(entry.target) : -1;
       if (index !== -1) draw(entry.target, blocks[index]);
     }
+    // A drawn block is rarely as tall as its placeholder was: what is being read must not move because of it.
+    if (steady) container.scrollTop += steady.getBoundingClientRect().top - top;
   }, { root: container, rootMargin: `${DRAW_MARGIN_PX}px 0px` });
 
   function update(text) {
@@ -110,7 +130,7 @@ export function createMarkdownView(container, getSyntax) {
     }
     const following = container.children[plan.start] ?? null;
     for (let i = plan.start; i < plan.insertEnd; i++) {
-      const element = el('div', { className: next[i].part ? 'pv-block pv-part' : 'pv-block' });
+      const element = el('div', { className: `pv-block${next[i].part ? ' pv-part' : ''}${next[i].first ? ' pv-first' : ''}` });
       element.style.height = `${placeholder(next[i])}px`;
       container.insertBefore(element, following);
       // The block being edited is on screen: draw its new version now, or it would blink empty for a frame.
@@ -137,25 +157,10 @@ export function createMarkdownView(container, getSyntax) {
     const hit = blockOf(event);
     if (!hit) return null;
     const { element, block } = hit;
+    // The clicked word when it can be found in the block's source, else the start of the clicked part (a list item, a table row).
     const part = event.target.closest('[data-l]');
-    const fallback = { line: block.from + (part ? Number(part.dataset.l) : 0), column: 0 };
-
-    // Narrow the jump to the clicked word, or to the formula's TeX, by finding it in the block's source.
-    const caret = caretAt(event);
-    if (!caret || !element.contains(caret.node)) return fallback;
-    const formula = event.target.closest('.katex')?.querySelector('annotation')?.textContent;
-    const clicked = formula
-      ? { word: formula, inside: 0 }
-      : caret.node.nodeType === Node.TEXT_NODE ? wordAround(caret.node.data, caret.offset) : { word: '', inside: 0 };
-    const before = document.createRange();
-    before.setStart(element, 0);
-    before.setEnd(caret.node, caret.offset);
-    const ratio = before.toString().length / Math.max(1, element.textContent.length);
-    const source = lines.slice(block.from, block.to).join('\n');
-    const found = offsetOfWord(source, clicked.word, ratio);
-    if (found === -1) return fallback;
-    const linesBefore = source.slice(0, found).split('\n');
-    return { line: block.from + linesBefore.length - 1, column: linesBefore.at(-1).length + clicked.inside };
+    const place = clickedWord(event, element, lines.slice(block.from, block.to).join('\n')) ?? { line: part ? Number(part.dataset.l) : 0, column: 0 };
+    return { line: block.from + place.line, column: place.column };
   }
 
   function commentAt(event) {
@@ -182,19 +187,7 @@ export function createMarkdownView(container, getSyntax) {
 
   /** Source line of the first block visible at the top of the pane; null when there is nothing. */
   function topLine() {
-    let low = 0;
-    let high = container.children.length - 1;
-    let first = -1;
-    while (low <= high) { // blocks are stacked top to bottom: binary search for the first one that reaches below the top edge
-      const middle = (low + high) >> 1;
-      const element = container.children[middle];
-      if (element.offsetTop + element.offsetHeight > container.scrollTop) {
-        first = middle;
-        high = middle - 1;
-      } else {
-        low = middle + 1;
-      }
-    }
+    const first = firstInView();
     return first === -1 ? null : blocks[first].from;
   }
 
@@ -203,7 +196,7 @@ export function createMarkdownView(container, getSyntax) {
     const index = blockAtLine(blocks, line);
     if (index === -1) return;
     draw(container.children[index], blocks[index]);
-    container.scrollTop = container.children[index].offsetTop;
+    container.scrollTop = index === 0 ? 0 : container.children[index].offsetTop; // the first block keeps the margin above it
   }
 
   return { update, positionAt, commentAt, reveal, topLine, scrollToLine };

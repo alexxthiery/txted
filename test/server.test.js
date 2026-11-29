@@ -26,6 +26,7 @@ async function startTestServer(t) {
     pdfFile: (file) => { latex.calls.push(['pdfFile', file]); return latex.pdf; },
     toPdf: async (file, line) => { latex.calls.push(['toPdf', file, line]); return { page: 2, x: 1, y: 2, width: 3, height: 4 }; },
     toSource: async (file, page, x, y) => { latex.calls.push(['toSource', file, page, x, y]); return { file, line: 9 }; },
+    places: async (file, lines) => { latex.calls.push(['places', file, lines]); return lines.map(({ line }) => (line === 2 ? null : { page: line, x: 0, y: 0, width: 1, height: 1 })); },
   };
   const server = http.createServer(createApp({ home, token: TOKEN, log, choosePath, latex }));
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -469,4 +470,55 @@ test('the comments of a whole LaTeX paper are served, and only for LaTeX files',
   const structure = await call('GET', '/api/latex/outline', { query: { path: part } });
   assert.deepEqual(structure.json.files.map((file) => [file.name, file.includes]), [['main.tex', [{ path: part, line: 1 }]], ['part.tex', []]]);
   assert.equal((await call('GET', '/api/latex/outline', { query: { path: main }, headers: {} })).status, 403);
+});
+
+test('many lines are located in one request, and a malformed list is refused before TeX is asked', async (t) => {
+  const { call, docs, latex } = await startTestServer(t);
+  const tex = path.join(docs, 'paper.tex');
+  const lines = [{ file: tex, line: 7 }, { file: path.join(docs, 'part.tex'), line: 2 }];
+  const located = await call('POST', '/api/latex/places', { query: { path: tex }, body: { lines } });
+  assert.deepEqual([located.status, located.json], [200, { places: [{ page: 7, x: 0, y: 0, width: 1, height: 1 }, null] }]);
+  assert.deepEqual(latex.calls, [['places', tex, lines]]);
+
+  const bad = [{}, { lines: 'all' }, { lines: [{ file: 'relative.tex', line: 1 }] }, { lines: [{ file: tex, line: 0 }] }, { lines: [{ file: tex, line: 1.5 }] }, { lines: [{ file: tex }] },
+    { lines: Array.from({ length: 5001 }, () => ({ file: tex, line: 1 })) }];
+  for (const body of bad) {
+    const refused = await call('POST', '/api/latex/places', { query: { path: tex }, body });
+    assert.equal(refused.status, 400, JSON.stringify(body).slice(0, 60));
+    assert.match(refused.json.error, /lines/);
+  }
+  assert.equal(latex.calls.length, 1);
+});
+
+test('a local file a document links to is shown in the browser: its bytes, a safe type, and a readable refusal', async (t) => {
+  // A link to "plot.py" in a document used to end at {"error":"no such route: GET /plot.py"}.
+  const { call, docs, base, port } = await startTestServer(t);
+  const script = path.join(docs, 'plot me.py');
+  fs.writeFileSync(script, 'print("é")\n');
+  fs.writeFileSync(path.join(docs, 'page.html'), '<script>alert(1)</script>');
+
+  const shown = await call('GET', '/api/view', { query: { path: script } });
+  assert.equal(shown.status, 200);
+  assert.equal(shown.text, 'print("é")\n');
+  assert.equal(shown.headers.get('content-type'), 'text/plain; charset=utf-8');
+  // Without this a browser may decide for itself that text is a web page.
+  assert.equal(shown.headers.get('x-content-type-options'), 'nosniff');
+
+  const page = await call('GET', '/api/view', { query: { path: path.join(docs, 'page.html') } });
+  assert.equal(page.headers.get('content-type'), 'text/plain; charset=utf-8');
+  assert.equal(page.headers.get('content-security-policy'), 'sandbox');
+
+  // The answer is read by a person in a browser tab: words, not JSON.
+  const missing = await call('GET', '/api/view', { query: { path: path.join(docs, 'gone.py') } });
+  assert.equal(missing.status, 404);
+  assert.equal(missing.headers.get('content-type'), 'text/plain; charset=utf-8');
+  assert.match(missing.text, /no such file/);
+  assert.ok(missing.text.includes(path.join(docs, 'gone.py')));
+  assert.equal(missing.json, null);
+
+  assert.equal((await call('GET', '/api/view', { query: { path: 'plot.py' } })).status, 400, 'a relative path is a malformed request');
+  // Reading files of this machine is not for other pages.
+  assert.equal((await call('GET', '/api/view', { query: { path: script }, headers: {} })).status, 403);
+  assert.equal((await call('GET', '/api/view', { query: { path: script }, headers: { cookie: `txted_${port}=wrong` } })).status, 403);
+  assert.equal((await fetch(`${base}/api/view?path=${encodeURIComponent(script)}`)).status, 403);
 });

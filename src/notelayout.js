@@ -1,0 +1,68 @@
+// Which notes to show beside a PDF, and where: the rules behind pdfnotes.js.
+// Pure, no DOM.
+
+/**
+ * The comments to show as notes: those of the whole paper, with the open file
+ * taken from the editor, so that a comment appears as soon as it is typed.
+ * @param {{index: number, line: number, text: string, body: string}[]} own
+ *   comments of the open file; `line` is 0-based, in the text being edited
+ * @param {{files: {path: string, name: string, comments: {line: number, text: string, comment: string}[]}[]} | null} paper
+ *   the paper as the server lists it; null when not known (yet)
+ * @param {string} path  the open file
+ * @param {(line: number) => number} toSavedLine  line of the edited text -> line of the saved text (0-based)
+ * @returns {{file: string, line: number, text: string, comment: string, index: number|null, name: string|null}[]}
+ *   `line` is 1-based, in the text the PDF was built from; `index` is the
+ *   comment's place in `own`, null for another file; `name` names another file
+ */
+export function noteItems(own, paper, path, toSavedLine) {
+  const mine = own.map((comment) => ({ file: path, line: toSavedLine(comment.line) + 1, text: comment.text, comment: comment.body, index: comment.index, name: null }));
+  const files = paper?.files ?? [];
+  const listed = files.flatMap((entry) => (entry.path === path
+    ? mine // the server only knows the saved text of the open file
+    : entry.comments.map((comment) => ({ file: entry.path, line: comment.line, text: comment.text, comment: comment.comment, index: null, name: entry.name }))));
+  return files.some((entry) => entry.path === path) ? listed : [...mine, ...listed];
+}
+
+/** Names a source line: what its place in the PDF is kept under. */
+export const lineKey = ({ file, line }) => `${file}:${line}`;
+
+/**
+ * The notes that can be drawn, each with its `place` in the PDF.
+ * A line not looked up in the PDF on screen yet keeps the place it had in the
+ * PDF before: after a build the notes stay put while every line is located again.
+ * @param {object[]} items  from noteItems
+ * @param {Map<string, object|null>} now     lineKey -> place in the PDF on screen; null when the line is not in it
+ * @param {Map<string, object|null>} before  the same for the PDF that was on screen before
+ * @returns {object[]} the items that have a place, each with `place` added
+ */
+export function placedNotes(items, now, before) {
+  return items.flatMap((item) => {
+    const key = lineKey(item);
+    const place = now.has(key) ? now.get(key) : before.get(key);
+    return place ? [{ ...item, place }] : [];
+  });
+}
+
+/**
+ * Tops for notes that must not overlap: each as close to where it belongs as
+ * the notes above it allow.
+ * @param {{top: number, height: number}[]} notes  where each wants to be, in any order
+ * @param {number} gap  space kept between two notes
+ * @returns {number[]} the top of each note, in the order given
+ */
+export function stackNotes(notes, gap) {
+  const tops = new Array(notes.length);
+  let free = -Infinity; // first position not taken
+  for (const index of notes.map((_, i) => i).sort((a, b) => notes[a].top - notes[b].top || a - b)) {
+    tops[index] = Math.max(notes[index].top, free);
+    free = tops[index] + notes[index].height + gap;
+  }
+  return tops;
+}
+
+const signature = (note) => [note.file, note.line, note.text, note.comment, note.index, note.place.page, note.place.x, note.place.y, note.place.width, note.place.height].join('\u0000');
+
+/** Whether two lists of placed notes would be drawn the same. `before` is null when nothing was drawn yet. */
+export function sameNotes(before, after) {
+  return before !== null && before.length === after.length && before.every((note, index) => signature(note) === signature(after[index]));
+}

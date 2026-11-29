@@ -152,5 +152,8 @@ export function createPreviewPane({ view, container, divider, previewer, onComme
   const storedLayout = localStorage.getItem(LAYOUT_KEY);
   setLayout(LAYOUTS.includes(storedLayout) ? storedLayout : 'source');
 
-  return { setLayout, documentChanged, cursorMoved, invalidate, fileChanged };
+  /** The comments of the document changed: a previewer that draws them itself wants to know at once. */
+  const commentsChanged = () => previewer.commentsChanged?.();
+
+  return { setLayout, documentChanged, cursorMoved, invalidate, fileChanged, commentsChanged };
 }

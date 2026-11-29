@@ -13,10 +13,11 @@ const type = (view, insert) => view.dispatch({ changes: { from: view.state.doc.l
 // `server` maps "METHOD /route" to a function (query, body) => reply, or one that throws ApiError.
 function setup({ content = 'on disk\n', loaded = {}, server = {}, answers = {} } = {}) {
   const view = fakeView(editorState(content));
-  const world = { calls: [], banners: new Map(), errors: [], opened: [], changes: 0, server, answers };
+  const world = { calls: [], keepalive: [], banners: new Map(), errors: [], opened: [], changes: 0, server, answers };
   const io = {
-    api: async (method, route, query = {}, body) => {
+    api: async (method, route, query = {}, body, options = {}) => {
       world.calls.push(`${method} ${route} ${query.path ?? body?.path ?? ''}`.trim());
+      world.keepalive.push(Boolean(options.keepalive));
       const handler = world.server[`${method} ${route}`];
       if (!handler) throw new Error(`test server has no handler for ${method} ${route}`);
       return handler(query, body);
@@ -378,4 +379,26 @@ test('save as leaves no draft behind for the original file', async () => {
   await disk.saveAs();
   assert.deepEqual(draftCalls(world), [`PUT /api/draft ${PATH}`, `DELETE /api/draft ${PATH}`]);
   assert.deepEqual(world.opened, ['/elsewhere/copy.md']);
+});
+
+test('a draft stored while the page is being left is sent so as to outlive it, when small enough for that', async () => {
+  // Safari drops an ordinary request when the tab closes or reloads: the last
+  // second of typing was lost there. Browsers refuse the lasting kind above 64 kB.
+  const server = { 'PUT /api/draft': () => ({ savedAt: 'now' }) };
+  const small = setup({ server });
+  type(small.view, 'typed just before closing');
+  await small.disk.flushDraft({ leaving: true });
+  assert.deepEqual(small.world.keepalive, [true]);
+
+  const ordinary = setup({ server });
+  type(ordinary.view, 'typed, then a pause');
+  ordinary.disk.documentChanged();
+  await ordinary.world.scheduled();
+  assert.deepEqual(ordinary.world.keepalive, [false], 'the timer has no reason to use it');
+
+  const large = setup({ server });
+  type(large.view, '\u00e9'.repeat(31000)); // 62 kB once encoded, though 31,000 characters
+  await large.disk.flushDraft({ leaving: true });
+  assert.deepEqual(large.world.keepalive, [false], 'a request the browser would refuse outright stores nothing at all');
+  assert.equal(large.disk.safeToLeave(), true);
 });

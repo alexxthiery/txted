@@ -13,7 +13,7 @@ import { api } from './api.js';
 import { showError } from './banners.js';
 import { el } from './dom.js';
 import { commentExtension, commentField, setSettings } from './decorations.js';
-import { commentCommands, commentCommand, editComment, toggleRaw } from './commands.js';
+import { commentCommands, commentCommand, editComment, toggleRaw, findAndReplace } from './commands.js';
 import { createDiskSync } from './disk.js';
 import { createPanels } from './panels.js';
 import { createPreviewPane, LAYOUTS } from './preview.js';
@@ -33,7 +33,7 @@ const languages = {
 // File types that have a rendered preview. Each entry builds a previewer
 // (see mdview.js for the functions it must offer).
 const previewers = {
-  md: (container, getSyntax) => createMarkdownView(container, getSyntax),
+  md: (container, getSyntax, context) => createMarkdownView(container, getSyntax, context),
   tex: (container, getSyntax, context) => createTexView(container, context),
 };
 const LAYOUT_BUTTONS = {
@@ -89,6 +89,10 @@ async function start() {
   const panelGroup = toolbarGroup();
   toolbarButton(fileGroup, 'Save', 'Write the text to this file (Mod-s)', () => disk.save());
   toolbarButton(fileGroup, 'Save as', 'Write the text to another file and continue there (Mod-Shift-s)', () => disk.saveAs());
+  toolbarButton(commentGroup, 'Find', 'Find and replace in the source (Mod-f)', () => {
+    if (document.body.dataset.layout === 'preview') preview.setLayout('split'); // the bar is part of the source pane
+    findAndReplace(view);
+  });
   toolbarButton(commentGroup, 'Comment', `Comment on the selection (${config.keys.comment})`, () => commentCommand(view));
   const rawButton = toolbarButton(commentGroup, 'Markup', `Show comments exactly as written in the file (${config.keys.toggleRaw})`, () => toggleRaw(view));
 
@@ -124,7 +128,10 @@ async function start() {
         const before = update.startState.field(commentField);
         const after = update.state.field(commentField);
         rawButton.classList.toggle('active', after.raw);
-        if (after.comments !== before.comments || after.settings !== before.settings) panels.refresh('comments');
+        if (after.comments !== before.comments || after.settings !== before.settings) {
+          panels.refresh('comments');
+          preview?.commentsChanged();
+        }
       }),
     ],
   });
@@ -156,16 +163,21 @@ async function start() {
     state.classList.toggle('dirty', dirty);
   }
 
-  /** Put the cursor on a line (0-based) of this file, or open another file of the project there. */
-  async function goTo(target, line) {
+  /**
+   * Put the cursor on a line (0-based) of this file, or open another file of the project there.
+   * With `edit`, the comment that starts on that line is opened for editing.
+   */
+  async function goTo(target, line, { edit = false } = {}) {
     if (target !== file.path) {
       // As in the file tree: unsaved text is kept as a draft and restored on return.
       if (!(await disk.leave()) && !window.confirm('Your unsaved changes could not be kept as a draft. Open the other file anyway?')) return;
-      return location.assign(`/?${new URLSearchParams({ path: target, line: String(line + 1) })}`);
+      return location.assign(`/?${new URLSearchParams({ path: target, line: String(line + 1), ...(edit ? { edit: '1' } : {}) })}`);
     }
     const anchor = view.state.doc.line(Math.min(line + 1, view.state.doc.lines)).from;
     view.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: 'center' }) });
     view.focus();
+    const comment = edit && view.state.field(commentField).comments.find((entry) => view.state.doc.lineAt(entry.textFrom).number - 1 === line);
+    if (comment) editComment(view, comment);
   }
 
   // Rendered preview, for the file types that have one.
@@ -181,6 +193,8 @@ async function start() {
         path: file.path,
         getDocs: () => ({ saved: file.savedDoc, current: view.state.doc }),
         jump: goTo,
+        getComments: () => view.state.field(commentField).comments.map((comment, index) => (
+          { index, line: view.state.doc.lineAt(comment.textFrom).number - 1, text: comment.text, body: comment.body })),
       }),
       onOtherFile: goTo,
       onComment(index, anchor) {
@@ -255,8 +269,8 @@ async function start() {
   disk.watch();
   view.focus();
   // Opened at a line (a jump from the PDF of another file of the project).
-  const startLine = Number(new URLSearchParams(location.search).get('line'));
-  if (startLine >= 1) goTo(file.path, startLine - 1);
+  const arrival = new URLSearchParams(location.search);
+  if (Number(arrival.get('line')) >= 1) goTo(file.path, Number(arrival.get('line')) - 1, { edit: arrival.get('edit') === '1' });
 
   // For debugging from the browser console.
   window.txted = {

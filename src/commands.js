@@ -1,4 +1,4 @@
-// What the user can do with comments: add, edit, remove, toggle raw view.
+// What the user can do with comments: add, edit, remove, toggle raw view; and opening find and replace.
 // This file is the user-facing shell: popup, hints, keys, mouse. The decisions
 // and the document changes themselves are the pure functions of edits.js.
 
@@ -74,6 +74,16 @@ function removeCommand(view) {
   if (comment) removeCommentFrom(view, comment);
   else hint('Put the cursor in a comment to remove it.');
   return true;
+}
+
+/**
+ * Open the editor's own find and replace bar, as its key does. The command is
+ * looked up by that key: it lives in a CodeMirror package txted does not import by name.
+ */
+export function findAndReplace(view) {
+  const binding = view.state.facet(keymap).flat().find((entry) => entry.key === 'Mod-f');
+  if (!binding) throw new Error('the editor has no command bound to Mod-f (find and replace)');
+  return binding.run(view);
 }
 
 export function toggleRaw(view) {

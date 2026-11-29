@@ -1,6 +1,7 @@
 // The pages of a PDF, drawn into a scrollable pane with pdf.js: which pages
-// hold a picture, zoom, a mark on one place, what point of a page a click
-// hit, and following the PDF's own links (pdflinks.js makes them). DOM only. It knows nothing about LaTeX; texview.js decides what to show.
+// hold a picture, a mark on one place, what point of a page a click hit, and
+// following the PDF's own links (pdflinks.js makes them; zoom is pdfzoom.js).
+// DOM only. It knows nothing about LaTeX; texview.js decides what to show.
 //
 // Only the pages near the visible part of the pane hold a drawn canvas. A page
 // keeps its old picture until the new one is ready, so a new version of the
@@ -11,6 +12,7 @@
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { el } from './dom.js';
 import { pageLinks } from './pdflinks.js';
+import { createPdfZoom } from './pdfzoom.js';
 
 pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.js'; // built from pdfjs-dist, served by the txted server
 
@@ -18,13 +20,6 @@ const DRAW_MARGIN = '1000px 0px'; // pages this close to the visible part are dr
 const MAX_PIXEL_RATIO = 2; // sharper costs memory: a page is 13 MB at 2
 const REDRAW_DELAY_MS = 200;
 const LETTER = { width: 612, height: 792 }; // until the first page is known
-const ZOOM_KEY = 'txted.pdf.zoom';
-const ZOOM = { min: 0.5, max: 4, step: 1.2 }; // 1 fits the page to the width of the pane
-
-/** The zoom to use for a wanted value: within the limits, 1 when it is not a number. */
-function zoomWithin(value) {
-  return Number.isFinite(value) && value > 0 ? Math.min(ZOOM.max, Math.max(ZOOM.min, value)) : 1;
-}
 
 /**
  * @param {HTMLElement} container  the scrollable pane
@@ -107,33 +102,7 @@ export function createPdfPages(container) {
   }
   new ResizeObserver(redrawSoon).observe(container);
 
-  // Zoom: 1 fits the page to the pane. The place being read stays put.
-  let zoom = 1;
-  const zoomLabel = el('button', { title: 'Fit the page to the width of the pane', onclick: () => setZoom(1) });
-  function setZoom(wanted) {
-    const before = container.scrollHeight;
-    const place = container.scrollTop;
-    zoom = zoomWithin(wanted);
-    container.style.setProperty('--pdf-zoom', String(zoom));
-    container.scrollTop = before ? place * (container.scrollHeight / before) : 0;
-    zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
-    localStorage.setItem(ZOOM_KEY, String(zoom));
-    redrawSoon();
-  }
-  const zoomControl = el('span', {
-    className: 'pdf-zoom',
-    onmousedown: (event) => event.preventDefault(), // a click here must not take the cursor out of the source
-  },
-  el('button', { textContent: '−', title: 'Zoom out', onclick: () => setZoom(zoom / ZOOM.step) }),
-  zoomLabel,
-  el('button', { textContent: '+', title: 'Zoom in (or pinch, or Cmd-scroll)', onclick: () => setZoom(zoom * ZOOM.step) }));
-  setZoom(Number(localStorage.getItem(ZOOM_KEY) ?? 1));
-  // A pinch on a trackpad arrives as a wheel event with ctrlKey set.
-  container.addEventListener('wheel', (event) => {
-    if (!event.ctrlKey && !event.metaKey) return;
-    event.preventDefault();
-    setZoom(zoom * Math.exp(-event.deltaY / 300));
-  }, { passive: false });
+  const zoomControl = createPdfZoom(container, redrawSoon);
 
   // Links inside the document: go there, and offer the way back.
   const cameFrom = []; // scroll positions before each link followed
@@ -159,6 +128,11 @@ export function createPdfPages(container) {
     zoomControl,
     backControl,
     hasDocument: () => doc !== null,
+    /** The element of a page (1-based) and its size in PDF points; null when there is no such page. */
+    pageBox(number) {
+      const element = pages.children[number - 1];
+      return element ? { element, size: sizeOf(element) } : null;
+    },
 
     /** Show a PDF (its bytes) in place of the current one. */
     async show(data) {

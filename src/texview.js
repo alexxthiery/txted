@@ -12,8 +12,10 @@ import { api } from './api.js';
 import { el } from './dom.js';
 import { lineMap } from './textdiff.js';
 import { createPdfPages } from './pdfpages.js';
+import { noteIndexAt } from './pdfnotes.js';
+import { createPaperNotes } from './papernotes.js';
 
-const REVEAL_DELAY_MS = 120; // the cursor may pass over many lines on its way
+const REVEAL_DELAY_MS = 120; // a held arrow key passes over many lines: each would be a lookup
 const BADGE_DELAY_MS = 300; // a build faster than this shows no "Building"
 const PROGRESS_EVERY_MS = 250;
 const DONE_SHOWN_MS = 4000;
@@ -24,15 +26,24 @@ const DONE_SHOWN_MS = 4000;
  * @param {string} context.path  the open document
  * @param {() => {saved: import('@codemirror/state').Text, current: import('@codemirror/state').Text}} context.getDocs
  *   the text on disk and the text in the editor, to correct line numbers while there are unsaved edits
- * @param {(file: string, line: number) => void} context.jump  go to a 0-based line of a file of the project
+ * @param {(file: string, line: number, options?: {edit: boolean}) => void} context.jump
+ *   go to a 0-based line of a file of the project; with `edit`, open the comment found there for editing
+ * @param {() => {index: number, line: number, text: string, body: string}[]} context.getComments
+ *   the comments of the open file as they are in the editor (line 0-based)
  */
-export function createTexView(container, { path, getDocs, jump }) {
+export function createTexView(container, { path, getDocs, jump, getComments }) {
   container.classList.add('pdf');
   const pdf = createPdfPages(container);
   const badge = el('span', { className: 'pdf-badge', hidden: true });
   const status = el('div', { className: 'pdf-status', hidden: true });
   const waiting = el('div', { className: 'pdf-waiting' }); // fills the pane while there is no PDF yet
-  container.replaceChildren(el('div', { className: 'pdf-tools' }, badge, pdf.backControl, pdf.zoomControl), status, waiting, pdf.pages);
+  // The comments of the paper, beside the pages (papernotes.js).
+  const notes = createPaperNotes({
+    container, pdf, path, getComments,
+    toSavedLine: (line) => lines().toOld(line),
+    onOther: (file, line) => jump(file, line, { edit: true }),
+  });
+  container.replaceChildren(el('div', { className: 'pdf-tools' }, badge, pdf.backControl, notes.toggle, pdf.zoomControl), status, waiting, pdf.pages);
 
   let version = null; // which build of the PDF is on screen
   let stale = true; // the files changed since the last build was asked for
@@ -41,6 +52,7 @@ export function createTexView(container, { path, getDocs, jump }) {
   let revealTimer = null;
   let badgeTimer = null;
   let progressTimer = null;
+
 
   // Lines: the PDF knows the saved text, the editor may hold unsaved edits.
   let mapped = null;
@@ -90,6 +102,7 @@ export function createTexView(container, { path, getDocs, jump }) {
     if (!response.ok) throw new Error((await response.json()).error);
     await pdf.show(await response.arrayBuffer());
     version = newVersion;
+    notes.pdfChanged();
   }
 
   async function build() {
@@ -166,8 +179,11 @@ export function createTexView(container, { path, getDocs, jump }) {
 
   function reveal(line, scroll = 'center') {
     wanted = { line, scroll };
+    // A move after a pause is shown at once. While the cursor keeps moving, only the line it stops on is looked up.
+    const moving = revealTimer !== null;
     clearTimeout(revealTimer);
-    revealTimer = setTimeout(() => revealNow(), REVEAL_DELAY_MS);
+    revealTimer = setTimeout(() => { revealTimer = null; if (moving) revealNow(); }, REVEAL_DELAY_MS);
+    if (!moving) revealNow();
   }
 
   return {
@@ -175,7 +191,9 @@ export function createTexView(container, { path, getDocs, jump }) {
     changedOnDisk() { stale = true; },
     update() { if (stale) build(); },
     positionAt,
-    commentAt: () => null,
+    commentAt: noteIndexAt,
+    /** A comment of the open file was added, changed or removed. */
+    commentsChanged: notes.commentsChanged,
     reveal,
     topLine: () => null,
     scrollToLine: (line) => reveal(line, 'start'),

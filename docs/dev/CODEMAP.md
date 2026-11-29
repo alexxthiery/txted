@@ -12,6 +12,7 @@ server/               Node built-ins only
   history.js          version snapshots
   drafts.js           unsaved text kept per document
   dirs.js             folder listing for the file explorer
+  viewfile.js         a local file shown as it is in a browser tab: which type it is served as, what is refused
   routes.js           what each API route does
   picker.js           system "Save as" dialog (macOS)
   texroot.js          which file is the main LaTeX document of a file; what that document includes
@@ -35,6 +36,7 @@ src/                  browser page, bundled by esbuild into dist/
   unsaved.js          drafts: keep unsaved text on the server, offer it back, discard into history
   outline.js          pure: headings of a Markdown or LaTeX document; the outline of a paper made of several files
   paths.js            pure: path comparisons, sort orders and relative dates for the file tree
+  links.js            pure: where a link or a picture address written in a document leads
   api.js              fetch wrapper for the server's JSON API
   commands.js         user actions: popup, hints, keys, right-click (calls edits.js)
   popup.js            comment box (plain DOM)
@@ -42,14 +44,20 @@ src/                  browser page, bundled by esbuild into dist/
   panels.js           side panel: comment list (the whole paper for LaTeX), history
   settings.js         side panel: settings form
   preview.js          preview pane: layouts, divider, redraw timing, jumps; talks to a previewer
-  mdview.js           Markdown previewer: draws the blocks near the visible area, maps clicks to source positions
+  mdview.js           Markdown previewer: draws the blocks near the visible area, keeps what is being read in place meanwhile
+  mdclick.js          where in a block's source a click on its drawing leads: the clicked word or formula
+  followlink.js       follows the links clicked in a rendered document: new tab, another document, or a local file
   texview.js          LaTeX previewer: asks for builds, lists errors, lookups through the server
-  pdfpages.js         the pages of a PDF drawn with pdf.js: which are drawn, zoom, a mark, the point under a click, following links
+  pdfpages.js         the pages of a PDF drawn with pdf.js: which are drawn, a mark, the point under a click, following links
+  pdfzoom.js          zoom of the PDF pane: its control, pinch and Cmd-scroll, remembered in the browser
   pdflinks.js         the links of a PDF page as clickable areas; where a link inside the document leads
+  notelayout.js       pure: which comments to show as notes beside a PDF and where, how notes stack, whether a redraw is needed
+  pdfnotes.js         the notes beside the pages: one per comment, level with its line, and a band over the line
+  papernotes.js       which notes to show and when: asks the server for the paper's comments and for the place of each line
   sidebar.js          left sidebar: outline (the whole paper for LaTeX) and file tree
   resize.js           draggable edges: pure width rule, drag handling, remembered panel widths
   theme.js            light / dark: pure choice rule, the switch
-  editortheme.js      the editor's colors in the dark theme
+  editortheme.js      the source editor's syntax colors in each theme, and its other colors in the dark one
   dom.js              element helper
   main.js             page entry: builds editor, toolbar, panels and wires them
   style.css           all styling; colors and fonts are CSS variables
@@ -70,10 +78,10 @@ package-lock.json     exact versions and checksums; `npm ci` installs exactly th
 
 | Layer | Files | Needs | Tested by |
 |---|---|---|---|
-| Pure text | `src/comments.js`, `filetypes.js`, `textdiff.js`, `locate.js`, `mdmath.js`, `mdpreview.js`, `outline.js`, `paths.js`, `texproject.js`, `texlog.js`, `synctex.js` | nothing (markdown-it and KaTeX run in Node) | unit tests |
+| Pure text | `src/comments.js`, `filetypes.js`, `textdiff.js`, `locate.js`, `mdmath.js`, `mdpreview.js`, `outline.js`, `paths.js`, `links.js`, `texproject.js`, `texlog.js`, `synctex.js`, `notelayout.js` | nothing (markdown-it and KaTeX run in Node) | unit tests |
 | Editor state | `src/decorations.js`, `edits.js` | CodeMirror state, no DOM | unit tests in plain Node |
 | Page logic | `src/disk.js`, `unsaved.js`, `api.js` | editor state plus injected I/O (`io`, `fetch`) | unit tests with stand-ins |
-| Page shell | `src/commands.js`, `popup.js`, `banners.js`, `panels.js`, `settings.js`, `preview.js`, `mdview.js`, `texview.js`, `pdfpages.js`, `pdflinks.js`, `sidebar.js`, `resize.js`, `theme.js`, `editortheme.js`, `dom.js`, `main.js` | a browser; the pure rules exported by `preview.js`, `resize.js` and `theme.js` have unit tests | manual or scripted browser checks; no suite in the repository |
+| Page shell | `src/commands.js`, `popup.js`, `banners.js`, `panels.js`, `settings.js`, `preview.js`, `mdview.js`, `mdclick.js`, `followlink.js`, `texview.js`, `pdfpages.js`, `pdfzoom.js`, `pdflinks.js`, `pdfnotes.js`, `papernotes.js`, `sidebar.js`, `resize.js`, `theme.js`, `editortheme.js`, `dom.js`, `main.js` | a browser; the pure rules exported by `preview.js`, `resize.js` and `theme.js` have unit tests | manual or scripted browser checks; no suite in the repository |
 | Server | `server/*.js` | Node; `latex.js` also TeX, through an injected process runner | unit tests over real HTTP on a free port; one test runs the real TeX tools and skips without them |
 | CLI | `bin/txted.js` | Node | `test/cli.test.js` runs it as a subprocess in a temp state folder |
 
@@ -109,12 +117,14 @@ Put new logic in the lowest layer that can hold it: that is what makes it testab
 | `GET`, `PUT /api/config` | read (with the defaults), validate and save settings |
 | `GET /api/history?path`, `GET /api/history/item?path&id` | list and read snapshots |
 | `PUT /api/draft?path`, `DELETE /api/draft?path[&discard=1]` | keep or remove the unsaved text of a document; with `discard` it goes to history first |
+| `GET /api/view?path` | a local file as it is, for a browser tab or a picture in the preview: pictures and PDFs with their type, other text as `text/plain`; a refusal is a sentence in plain text (404), not JSON |
 | `GET /api/dir?path` | sub-folders and documents of a folder, with modification times and a flag on files that have a draft |
 | `POST /api/latex/build?path` | build the main document of a LaTeX file from the files on disk: `{root, ok, errors, changed, pdf, ms, problem?}`; `pdf` is the version of the PDF now available, `changed` the source files whose change caused the build |
 | `GET /api/latex/pdf?path` | the built PDF (bytes, not JSON) |
 | `GET /api/latex/to-pdf?path&line` | where a source line is in the PDF: `{place: {page, x, y, width, height} or null}`, in PDF points from the top left |
 | `GET /api/latex/outline?path` | structure of every file of the paper: `{root, files: [{path, name, draft, headings, includes: [{path, line}]}]}`; the page puts it in reading order (`paperOutline`) |
 | `GET /api/latex/comments?path` | comments of every file of the paper, in reading order: `{root, files: [{path, name, draft, comments, problem?}]}`; unsaved drafts are read instead of the file |
+| `POST /api/latex/places?path` | where many source lines are in the PDF, in one request: body `{lines: [{file, line}]}`, reply `{places: [place or null]}`; looked up once per build, 8 at a time |
 | `GET /api/latex/to-source?path&page&x&y` | which source line a place in the PDF comes from: `{source: {file, line} or null}` |
 
 ## Adding a preview for another file type
@@ -126,6 +136,7 @@ The preview pane (`src/preview.js`) knows nothing about Markdown. It drives a pr
 | `update(text)` | redraw for this document text |
 | `positionAt(event)` | `{line, column}` in the source for a click, or null |
 | `commentAt(event)` | index of the comment clicked, or null |
+| `commentsChanged()` (optional) | the comments of the open file changed; for a previewer that draws them itself |
 | `reveal(line)` | mark the part for a source line and bring it into view |
 | `topLine()` | source line shown at the top of the pane, or null |
 | `scrollToLine(line)` | put the part for a source line at the top of the pane |
@@ -141,7 +152,7 @@ Keep its logic in pure modules as `mdpreview.js` and `locate.js` do, so that onl
 - Single source of truth: settings validated in `config.js`; document parsed in `decorations.js`.
 - Round-trip guarantee: a comment is written only if `parseComments(formatComment(...))` returns it unchanged.
 - State on disk lives under `~/.txted/` (`TXTED_HOME`): `config.json`, `server.json`, `server.lock`, `server.log`, `history/`, `drafts/`, `build/` (one folder of LaTeX build files per main document).
-- View preferences live in the browser's `localStorage` (`txted.layout`, `txted.split`, `txted.sidebar`, `txted.sidebar.width`, `txted.files`, `txted.panel`, `txted.panel.width`, `txted.theme`, `txted.pdf.zoom`): they are per browser, not settings.
+- View preferences live in the browser's `localStorage` (`txted.layout`, `txted.split`, `txted.sidebar`, `txted.sidebar.width`, `txted.files`, `txted.panel`, `txted.panel.width`, `txted.theme`, `txted.pdf.zoom`, `txted.pdf.notes`): they are per browser, not settings.
 
 ## Dependencies
 

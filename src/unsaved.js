@@ -6,6 +6,7 @@
 // Page logic with injected I/O (`io`, see disk.js); tested through disk.test.js.
 
 const DRAFT_DELAY_MS = 800; // a pause in typing, not every keystroke
+const KEEPALIVE_MAX_BYTES = 60_000; // browsers refuse a request that must outlive the page above 64 kB
 
 /**
  * @param {object} options
@@ -34,8 +35,11 @@ export function createDraftKeeper({ view, file, io, replaceText, onChange }) {
     undecided = false;
   }
 
-  /** Bring the draft on the server in line with the editor: store, replace or remove it. */
-  async function flush() {
+  /**
+   * Bring the draft on the server in line with the editor: store, replace or remove it.
+   * `leaving`: the page is being closed, reloaded or hidden; the request must not die with it.
+   */
+  async function flush({ leaving = false } = {}) {
     cancelTimer?.();
     cancelTimer = null;
     const doc = view.state.doc;
@@ -46,7 +50,10 @@ export function createDraftKeeper({ view, file, io, replaceText, onChange }) {
           await discard();
           io.showBanner('draft', 'info', 'The earlier unsaved changes were moved to History.', [{ label: 'Dismiss', run: () => io.clearBanner('draft') }]);
         }
-        await io.api('PUT', '/api/draft', query(), { content: doc.toString(), baseMtimeMs: file.baseMtimeMs });
+        const content = doc.toString();
+        // Safari drops an ordinary request when the page goes away; one that is too large to outlive it would be refused instead.
+        const keepalive = leaving && new TextEncoder().encode(content).length <= KEEPALIVE_MAX_BYTES;
+        await io.api('PUT', '/api/draft', query(), { content, baseMtimeMs: file.baseMtimeMs }, { keepalive });
         storedDoc = doc;
         onServer = true;
       } else if (onServer && !undecided) {

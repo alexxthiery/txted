@@ -86,7 +86,13 @@ A file that does not exist yet is created on the first save.
 | Save | `Cmd-S`, or the Save button |
 | Save as another file | `Cmd-Shift-S`, or the Save as button |
 | Undo, redo | `Cmd-Z`, `Cmd-Shift-Z` |
-| Find and replace | `Cmd-F` |
+| Find and replace | `Cmd-F`, or the Find button; `Cmd-G` for the next match, `Esc` to close |
+| Go to a line number | `Cmd-Alt-G` |
+| Select the next occurrence of the selected word, to edit all at once | `Cmd-D` |
+| Move the line up or down; copy it | `Alt-Up`, `Alt-Down`; with `Shift` to copy |
+| Turn lines into a comment of the language (`%` in LaTeX, `<!-- -->` in Markdown) | `Cmd-/` |
+| A second cursor | `Alt`-click; `Alt`-drag selects a column |
+| Fold a section, unfold it | `Cmd-Alt-[`, `Cmd-Alt-]`, or the arrow that shows beside a heading when the pointer is over the line numbers |
 
 On Linux use `Ctrl` instead of `Cmd`.
 Windows is not supported.
@@ -108,6 +114,8 @@ A pane that was hidden opens at the place you were looking at in the other one.
 - In Preview, which is for reading, a click stays in the preview; it only marks the place, so the source is there when you switch back.
 - Moving the cursor in the source marks the matching part of the preview and scrolls it into view.
 - Comments show as highlighted text followed by the note; click one to edit it.
+- Links work, and never replace the editor: a web address opens in a new tab; a link to a Markdown, LaTeX or text file opens that file in txted, with unsaved work kept as a draft (`Cmd`-click for a new tab); a link to any other file beside the document (`plot.py`, a PDF, a picture) shows it in a new tab, text files as plain text.
+- Pictures with a path relative to the document show in the preview.
 - HTML comments such as `<!-- eq:loss -->` are hidden. Other HTML in the document is shown as text and is never run.
 
 ## Preview (LaTeX)
@@ -122,7 +130,8 @@ It needs `latexmk` and `synctex` (part of TeX Live and MacTeX); without them the
 - The links of the PDF work: a click on a table-of-contents entry, a reference or a citation goes there inside the PDF, and a **Back** button at the top right returns to where you were. A web address opens in a new tab. Links light up under the pointer; a click anywhere else on the page goes to the source.
 - Moving the cursor in the source marks the matching line in the PDF and scrolls it into view. Both directions stay right while you have unsaved edits.
 - Errors are listed above the pages with file, line and the text TeX stopped at; click one to go there.
-- Commented text is shown in the comment color. The preview defines the comment macro itself, so `\cmt` needs no definition for it.
+- Comments show as notes beside the pages, each level with its line, for the whole paper. A comment you add, change or remove shows there at once, with no build. Click a note to edit or remove the comment; a note of another file opens that file with the comment ready to edit. Point at a note to read it in full and light up its line. The **Notes** button at the top right hides them.
+- Commented text is also shown in the comment color after the next build. The preview defines the comment macro itself, so `\cmt` needs no definition for it.
 - Zoom with the `-` / `+` buttons at the top right of the pane, by pinching, or with `Cmd`-scroll; a click on the percentage fits the page to the pane again.
 - Build files (`.aux`, `.log`, the PDF) go to `~/.txted/build/`, never next to your document.
 - The engine is pdfLaTeX. A line `% !TEX program = xelatex` (or `lualatex`) in the main file changes it, and a `latexmkrc` that sets `$pdf_mode` is respected. Shell escape is off.
@@ -185,6 +194,7 @@ For LaTeX, add this line to the preamble so the file compiles with comments in p
 
 - Nothing is written to your file until you save: the toolbar shows "Modified" until then.
 - Unsaved work is not lost if you switch files, close the tab or the browser crashes: about a second after you stop typing it is kept as a draft in `~/.txted/drafts/`, and restored as unsaved changes the next time the file is opened.
+  Closing or reloading the tab within that second also keeps it, for documents up to about 60 kB; for larger ones the browser asks before leaving.
   You can discard restored changes; discarded text goes to the history.
   If the file changed on disk in the meantime, you choose between your unsaved version and the one on disk, and the other stays in the history.
 - `Cmd-S` writes the file in place, keeping its line endings.
@@ -271,7 +281,7 @@ On GitHub, every push installs from a clean checkout, builds and runs the tests 
 ## Limits
 
 - The Markdown preview has no footnotes, and a comment whose text spans several paragraphs is highlighted only in part.
-- The LaTeX preview follows saves, not typing. Its jumps are exact to the line, not to the word. Text in the PDF cannot be selected or searched. A change of the comment color shows in the PDF after the next change to the document.
+- The LaTeX preview follows saves, not typing. Its jumps and its notes are exact to the line, not to the word; after heavy unsaved rewriting a note can sit a line or two off until you save. Text in the PDF cannot be selected or searched. A change of the comment color shows in the PDF after the next change to the document.
 - Comments cannot be nested or overlap.
 - One file per tab: opening another file from the sidebar replaces the current one, and the undo history of the tab starts again.
 

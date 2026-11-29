@@ -55,6 +55,12 @@ export function openPopup({ anchor, body, onSubmit, onRemove, onClose }) {
   // (on a button, Enter presses that button, as usual).
   popup.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') { event.preventDefault(); close(); }
+    // Tab goes round the box. Done here: Safari, as it comes, does not stop at buttons.
+    if (event.key === 'Tab') {
+      event.preventDefault();
+      const stops = [input, ...buttons.children];
+      stops[(stops.indexOf(document.activeElement) + (event.shiftKey ? stops.length - 1 : 1)) % stops.length].focus();
+    }
   });
   input.addEventListener('keydown', (event) => {
     // isComposing: Enter that confirms an input-method candidate is not a submit.

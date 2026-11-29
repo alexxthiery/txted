@@ -14,6 +14,7 @@ import { chooseSavePath } from './picker.js';
 import { fileType } from '../src/filetypes.js';
 import { createLatex } from './latex.js';
 import { projectComments, projectStructure } from './texpaper.js';
+import { viewFile } from './viewfile.js';
 
 /** The absolute path in the `path` query parameter. */
 export function documentPath(url) {
@@ -22,11 +23,20 @@ export function documentPath(url) {
   return path.normalize(filePath);
 }
 
-/** A reply that is the content of a file, not JSON. */
+/** A reply that is the content of a file, not JSON. `headers` are sent with it. */
 export class FileReply {
-  constructor(file, contentType) {
+  constructor(file, contentType, headers = {}) {
     this.file = file;
     this.contentType = contentType;
+    this.headers = headers;
+  }
+}
+
+/** A reply that is a sentence for a person to read in a browser tab, not JSON. */
+export class TextReply {
+  constructor(status, text) {
+    this.status = status;
+    this.text = text;
   }
 }
 
@@ -46,6 +56,7 @@ function numberParam(url, name, { integer = false } = {}) {
   return value;
 }
 
+const MAX_PLACES = 5000;
 const isVersion = (value) => value === null || typeof value === 'number';
 
 function checkSaveBody(body) {
@@ -110,6 +121,19 @@ export function createRoutes({ home, log, choosePath = chooseSavePath, latex = c
       return { deleted: deleteDraft(home, filePath) };
     },
 
+    // A file a document links to, or a picture it shows: opened in a browser tab, so a refusal is words, not JSON.
+    'GET /api/view': (url) => {
+      const filePath = documentPath(url);
+      try {
+        const { file, contentType, headers } = viewFile(filePath);
+        log.info('view', { path: filePath });
+        return new FileReply(file, contentType, headers);
+      } catch (error) {
+        if (!(error instanceof InvalidInput)) throw error;
+        return new TextReply(404, `txted cannot show this file: ${error.message}`);
+      }
+    },
+
     'GET /api/dir': (url) => listDirectory(documentPath(url), (filePath) => hasDraft(home, filePath)),
     // Opens the system save dialog and waits for the user's choice.
     'POST /api/choose-save-path': async (url, readBody) => {
@@ -135,6 +159,14 @@ export function createRoutes({ home, log, choosePath = chooseSavePath, latex = c
       return new FileReply(pdf, 'application/pdf');
     },
     'GET /api/latex/to-pdf': async (url) => ({ place: await latex.toPdf(texPath(url), numberParam(url, 'line', { integer: true })) }),
+    // Many lines at once: the notes beside the PDF ask for every comment of the paper.
+    'POST /api/latex/places': async (url, readBody) => {
+      const body = await readBody();
+      const ok = Array.isArray(body?.lines) && body.lines.length <= MAX_PLACES &&
+        body.lines.every((item) => typeof item?.file === 'string' && path.isAbsolute(item.file) && Number.isInteger(item.line) && item.line >= 1);
+      if (!ok) throw new InvalidInput(`request must be {lines: [{file: absolute path, line: whole number from 1}]}, at most ${MAX_PLACES} lines`);
+      return { places: await latex.places(texPath(url), body.lines) };
+    },
     'GET /api/latex/to-source': async (url) => ({
       source: await latex.toSource(texPath(url), numberParam(url, 'page', { integer: true }), numberParam(url, 'x'), numberParam(url, 'y')),
     }),

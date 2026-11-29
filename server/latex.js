@@ -18,6 +18,7 @@ const TEX_FOLDERS = ['/Library/TeX/texbin', '/usr/local/bin', '/opt/homebrew/bin
 const ENGINE_FLAG = { pdflatex: '-pdf', xelatex: '-pdfxe', lualatex: '-pdflua' };
 const BUILD_TIMEOUT_MS = 120_000;
 const LOOKUP_TIMEOUT_MS = 5_000;
+const LOOKUPS_AT_ONCE = 8; // synctex processes running together
 const MAX_OUTPUT_CHARS = 200_000;
 
 /** The folders searched for TeX programs: the user's PATH, then the usual places. */
@@ -148,16 +149,40 @@ export function createLatex({ home, log, run = runProcess, tools = findTool }) {
     return (await run(synctex, args, { cwd: places.rootDir, env: process.env, timeoutMs: LOOKUP_TIMEOUT_MS })).stdout;
   }
 
+  const located = new Map(); // PDF file -> {version, known: Map(line and file -> place or null)}
+
   /**
-   * Where a source line (1-based) is in the PDF, or null when unknown.
-   * @returns {Promise<{page: number, x: number, y: number, width: number, height: number} | null>}
+   * Where source lines are in the PDF: one answer per `{file, line}` (line 1-based), in the order asked.
+   * A line is looked up once per build of the PDF, a few lookups at a time.
+   * @param {string} filePath  a file of the document
+   * @param {{file: string, line: number}[]} wanted
+   * @returns {Promise<({page: number, x: number, y: number, width: number, height: number} | null)[]>}
+   *   null for a line that is not in the PDF, and for all of them when nothing was built
    */
-  async function toPdf(filePath, line) {
-    const places = placesOf(filePath);
+  async function places(filePath, wanted) {
+    const at = placesOf(filePath);
+    const version = mtimeOrNull(at.pdf);
+    const synctex = tools('synctex', searchPath());
+    if (version === null || !synctex) return wanted.map(() => null);
+    if (located.get(at.pdf)?.version !== version) located.set(at.pdf, { version, known: new Map() }); // built anew: every line may have moved
+    const { known } = located.get(at.pdf);
     // Named relative to the folder TeX ran in: that is how the names were recorded.
-    const output = await lookup(places, ['view', '-i', `${line}:0:${path.relative(places.rootDir, filePath)}`, '-o', places.pdf]);
-    return output === null ? null : parseView(output);
+    const keyOf = ({ file, line }) => `${line}:0:${path.relative(at.rootDir, file)}`;
+    const missing = [...new Set(wanted.map(keyOf))].filter((key) => !known.has(key));
+    let next = 0;
+    const worker = async () => {
+      while (next < missing.length) {
+        const key = missing[next++];
+        const { stdout, timedOut } = await run(synctex, ['view', '-i', key, '-o', at.pdf], { cwd: at.rootDir, env: process.env, timeoutMs: LOOKUP_TIMEOUT_MS });
+        if (!timedOut) known.set(key, parseView(stdout)); // cut short is not an answer: the line is asked again next time
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(LOOKUPS_AT_ONCE, missing.length) }, worker));
+    return wanted.map((item) => known.get(keyOf(item)) ?? null);
   }
+
+  /** Where one source line (1-based) is in the PDF, or null when unknown. */
+  const toPdf = async (filePath, line) => (await places(filePath, [{ file: filePath, line }]))[0];
 
   /**
    * Which source line a place in the PDF comes from, or null when it is not a file of the project.
@@ -175,5 +200,5 @@ export function createLatex({ home, log, run = runProcess, tools = findTool }) {
     return generated ? null : { file, line: found.line };
   }
 
-  return { build, pdfFile, toPdf, toSource };
+  return { build, pdfFile, toPdf, places, toSource };
 }

@@ -64,7 +64,7 @@ export function createSidebar({ view, file, type, getSyntax, leave, goTo, onTogg
   }
 
   function jumpTo(line) {
-    const pos = view.state.doc.line(line + 1).from;
+    const pos = view.state.doc.line(Math.min(line + 1, view.state.doc.lines)).from; // the outline may be a moment behind the text
     view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: 'start', yMargin: 12 }) });
     view.focus();
   }

@@ -50,3 +50,11 @@ test('a reply that is not JSON is reported as such, not as a syntax error', asyn
     return true;
   });
 });
+
+test('a request can be marked to outlive the page, and is not unless asked', async (t) => {
+  // A draft sent while the tab closes: Safari drops an ordinary request at that moment.
+  const requests = stubFetch(t, () => reply(200, {}));
+  await api('PUT', '/api/draft', { path: '/a.md' }, { content: 'x' }, { keepalive: true });
+  await api('PUT', '/api/draft', { path: '/a.md' }, { content: 'x' });
+  assert.deepEqual(requests.map((request) => request.keepalive), [true, false]);
+});

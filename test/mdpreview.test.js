@@ -33,6 +33,35 @@ test('each item of a list is a block of its own', () => {
   assert.match(blocks[2].html, /^<ul>\s*<li data-l="0">item b\s+continued<\/li>\s*<\/ul>\s*$/);
 });
 
+test('the first item of each list is marked, so that two lists in a row can be set apart', () => {
+  // Items are separate blocks: without the mark, a numbered list followed by a
+  // bulleted one is drawn as a single run, with no space where the second begins.
+  const blocks = render('1. one\n2. two\n\n- a\n- b\n\ntext\n\n* c');
+  assert.deepEqual(blocks.map((b) => [Boolean(b.part), Boolean(b.first)]),
+    [[true, true], [true, false], [true, true], [true, false], [false, false], [true, true]]);
+  // An item that starts a list and one that continues another must not pass for the same block,
+  // or a redraw would keep the wrong mark: "5." is first here, fifth there, with the same text.
+  const starts = render('5. same')[0];
+  const continues = render('1. a\n2. b\n3. c\n4. d\n5. same')[4];
+  assert.equal(starts.html, continues.html);
+  assert.notEqual(starts.key, continues.key);
+});
+
+test('the address of a picture goes through imageUrl, so that the page can ask for a file beside the document', () => {
+  // A relative address would be asked of the txted server itself and the picture would not show.
+  const seen = [];
+  const imageUrl = (src) => { seen.push(src); return `/shown?${src}`; };
+  const renderer = createMarkdownRenderer({ renderMath: plainMath, imageUrl });
+  const [block] = renderer.render('![a plot](figures/fit%20one.png "Fit")', MD);
+  assert.match(block.html, /<img src="\/shown\?figures\/fit%20one\.png" alt="a plot" title="Fit">/);
+  assert.equal(block.html, block.html, 'reading the html again does not translate the address twice');
+  assert.deepEqual(seen, ['figures/fit%20one.png']);
+  // Links are left alone here: where a click leads is decided when it happens.
+  assert.match(renderer.render('[code](plot.py)', MD)[0].html, /<a href="plot\.py">code<\/a>/);
+  // Without the option, addresses stay as written.
+  assert.match(htmlOf('![x](a.png)', { renderMath: plainMath }), /<img src="a\.png"/);
+});
+
 test('an item keeps its number, its nested list and its spacing', () => {
   const numbered = render('3. third\n4. fourth\n\nText.\n\n1. one\n2. two');
   assert.deepEqual(numbered.filter((b) => b.part).map((b) => b.html.match(/<ol[^>]*>/)[0]), ['<ol start="3">', '<ol start="4">', '<ol>', '<ol start="2">']);

@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { createRoutes, documentPath, FileReply } from './routes.js';
+import { createRoutes, documentPath, FileReply, TextReply } from './routes.js';
 import { InvalidInput, ConflictError } from './errors.js';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -130,9 +130,15 @@ export function createApp({ home, token, log, choosePath, latex }) {
       throw new HttpError(403, 'not authorised: open files with the txted command');
     }
     const reply = await handler(url, () => readJsonBody(req));
+    // nosniff: the browser shows a file as the type named here, whatever its content looks like.
+    const plain = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
     if (reply instanceof FileReply) {
-      res.writeHead(200, { 'Content-Type': reply.contentType, 'Cache-Control': 'no-store' });
+      res.writeHead(200, { 'Content-Type': reply.contentType, ...plain, ...reply.headers });
       return res.end(fs.readFileSync(reply.file));
+    }
+    if (reply instanceof TextReply) {
+      res.writeHead(reply.status, { 'Content-Type': 'text/plain; charset=utf-8', ...plain });
+      return res.end(reply.text);
     }
     return sendJson(res, 200, reply);
   }

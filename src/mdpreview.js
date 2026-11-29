@@ -1,10 +1,11 @@
 // Markdown preview as data: text in, a list of rendered blocks out. Pure, no DOM.
 //
-// A block is {from, to, key, part, html}:
+// A block is {from, to, key, part, first, html}:
 //   from, to  source lines [from, to), 0-based, the block was rendered from
 //   key       equal keys mean equal html (used to redraw only what changed)
 //   part      true for one item of a list: lists are cut into their items, so
 //             that editing a long list redraws one item, not the whole list
+//   first     true for the first item of its list: where a list begins
 //   html      produced when first read, then kept: a long document costs
 //             only its parse until a block is actually shown. It does not
 //             depend on where the block sits; nested parts carry
@@ -72,7 +73,7 @@ function* topLevelGroups(tokens) {
 }
 
 /**
- * The pieces a document is drawn in: {tokens, map, part}. A list gives one
+ * The pieces a document is drawn in: {tokens, map, part, first}. A list gives one
  * piece per item, each wrapped in its own <ul> or <ol start=n>; everything
  * else is one piece per top-level block.
  */
@@ -80,7 +81,7 @@ function* pieces(tokens) {
   for (const group of topLevelGroups(tokens)) {
     const open = group[0];
     if (open.type !== 'bullet_list_open' && open.type !== 'ordered_list_open') {
-      yield { tokens: group, map: open.map, part: '' };
+      yield { tokens: group, map: open.map, part: '', first: false };
       continue;
     }
     let number = Number(open.attrGet('start') ?? 1);
@@ -93,7 +94,8 @@ function* pieces(tokens) {
         map: null,
         attrs: open.type === 'ordered_list_open' && number !== 1 ? [['start', String(number)]] : null,
       });
-      yield { tokens: [wrapper, ...item, group.at(-1)], map: item[0].map, part: `${open.tag}${number}` };
+      const first = itemStart === 1;
+      yield { tokens: [wrapper, ...item, group.at(-1)], map: item[0].map, part: `${open.tag}${number}${first ? ' first' : ''}`, first };
       itemStart = i + 1;
       number++;
     }
@@ -122,9 +124,10 @@ function finish(html, notes) {
 /**
  * @param {object} [options]
  * @param {(tex: string, display: boolean) => string} [options.renderMath]  HTML for a formula; KaTeX by default
+ * @param {(src: string) => string} [options.imageUrl]  the address to load a picture from, given the one written; unchanged by default
  * @returns {{render: (text: string, syntax: import('./comments.js').Syntax) => object[]}}
  */
-export function createMarkdownRenderer({ renderMath = katexMath } = {}) {
+export function createMarkdownRenderer({ renderMath = katexMath, imageUrl = (src) => src } = {}) {
   const md = new MarkdownIt(); // default options: HTML in the source is escaped, unsafe links are not linked
   // A formula never sees the markers: those inside it are moved around it,
   // so a comment on part of a formula highlights the whole formula.
@@ -135,6 +138,14 @@ export function createMarkdownRenderer({ renderMath = katexMath } = {}) {
   });
   md.inline.ruler.before('text', 'html_comment', hideHtmlComment);
   md.renderer.rules.html_comment = () => '';
+  const drawImage = md.renderer.rules.image;
+  md.renderer.rules.image = (tokens, index, ...rest) => {
+    const written = tokens[index].attrGet('src');
+    tokens[index].attrSet('src', imageUrl(written));
+    const html = drawImage(tokens, index, ...rest);
+    tokens[index].attrSet('src', written); // the token is as it was: rendering it again gives the same
+    return html;
+  };
 
   let cache = new Map(); // key -> html already produced, for the blocks of the last render
   let references = '';
@@ -152,7 +163,7 @@ export function createMarkdownRenderer({ renderMath = katexMath } = {}) {
       const lines = source.split('\n');
       const used = new Map();
       const blocks = [];
-      for (const { tokens: group, map, part } of pieces(tokens)) {
+      for (const { tokens: group, map, part, first } of pieces(tokens)) {
         if (!map || isInvisible(group)) continue;
         const from = map[0];
         let to = map[1];
@@ -166,6 +177,7 @@ export function createMarkdownRenderer({ renderMath = katexMath } = {}) {
           to,
           key,
           part: part !== '',
+          first,
           get html() {
             if (!used.has(key)) {
               for (const token of group) {

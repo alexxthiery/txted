@@ -174,6 +174,86 @@ test('a place in the PDF that comes from a generated file leads nowhere', async 
   assert.equal(await latex.toSource(path.join(dir, 'main.tex'), 1, 10, 10), null);
 });
 
+test('places locates many lines in one call, a few lookups at a time, and answers in the order asked', async (t) => {
+  // The notes beside the PDF need the place of every comment of the paper: one
+  // process per line, all at once, would start hundreds of them together.
+  const dir = project(t, { 'main.tex': `${MAIN}\\input{sections/one}\\end{document}`, 'sections/one.tex': 'One' });
+  const home = tempDir(t);
+  const pdf = path.join(buildFolder(home, path.join(dir, 'main.tex')), 'main.pdf');
+  let running = 0;
+  let most = 0;
+  const { run, calls } = fakeRun(async (call) => {
+    if (call.command.endsWith('latexmk')) { fs.writeFileSync(pdf, '%PDF'); return { code: 0 }; }
+    most = Math.max(most, ++running);
+    await new Promise((resolve) => setImmediate(resolve));
+    running--;
+    const line = Number(call.args[2].split(':')[0]);
+    // Line 13 is not in the PDF: synctex prints no result for it.
+    return { code: 0, stdout: line === 13 ? 'SyncTeX result begin\nSyncTeX result end\n' : `Output:x\nPage:${line}\nh:10\nv:${100 + line}\nW:200\nH:10\n` };
+  });
+  const latex = createLatex({ home, log, run, tools });
+  const main = path.join(dir, 'main.tex');
+  const one = path.join(dir, 'sections/one.tex');
+  const wanted = Array.from({ length: 30 }, (_, i) => ({ file: i % 2 ? one : main, line: 30 - i }));
+  assert.deepEqual(await latex.places(main, wanted), wanted.map(() => null), 'nothing was built yet');
+  await latex.build(main);
+
+  const found = await latex.places(main, wanted);
+  assert.deepEqual(found.map((place) => place?.page ?? null), wanted.map(({ line }) => (line === 13 ? null : line)));
+  assert.deepEqual(found[0], { page: 30, x: 10, y: 120, width: 200, height: 10 });
+  assert.ok(most > 1 && most <= 8, `${most} lookups ran at the same time`);
+  const views = calls.filter((call) => call.args[0] === 'view');
+  assert.equal(views.length, 30);
+  assert.ok(views.some((call) => call.args[2] === '29:0:sections/one.tex'), 'files are named relative to the folder TeX ran in');
+});
+
+test('a line located once is not looked up again until the PDF is built anew', async (t) => {
+  // Notes are redrawn at every change of a comment: that must cost nothing for lines already known.
+  const dir = project(t, { 'main.tex': MAIN });
+  const home = tempDir(t);
+  const main = path.join(dir, 'main.tex');
+  const pdf = path.join(buildFolder(home, main), 'main.pdf');
+  let version = 0;
+  const { run, calls } = fakeRun((call) => {
+    if (call.command.endsWith('latexmk')) { fs.writeFileSync(pdf, '%PDF'); fs.utimesSync(pdf, 1000 + version, 1000 + version); return { code: 0 }; }
+    return { code: 0, stdout: `Output:x\nPage:${version + 1}\nh:1\nv:2\nW:3\nH:1\n` };
+  });
+  const latex = createLatex({ home, log, run, tools });
+  const lookups = () => calls.filter((call) => call.args[0] === 'view').length;
+  await latex.build(main);
+  await latex.places(main, [{ file: main, line: 4 }, { file: main, line: 5 }, { file: main, line: 4 }]);
+  assert.equal(lookups(), 2, 'the same line asked twice in one call is looked up once');
+  assert.deepEqual((await latex.places(main, [{ file: main, line: 5 }, { file: main, line: 6 }])).map((p) => p.page), [1, 1]);
+  assert.equal(lookups(), 3, 'only the line not seen before');
+  assert.deepEqual(await latex.toPdf(main, 4), { page: 1, x: 1, y: 1, width: 3, height: 1 });
+  assert.equal(lookups(), 3, 'the cursor mark uses the same memory');
+
+  version = 1; // the document was saved and built again: every line may have moved
+  await latex.build(main);
+  assert.equal((await latex.places(main, [{ file: main, line: 4 }]))[0].page, 2);
+  assert.equal(lookups(), 4);
+});
+
+test('a lookup that ran out of time is asked again, not remembered as a line missing from the PDF', async (t) => {
+  // On a busy machine synctex can miss its time limit. Kept as an answer, that would
+  // hide the note of the line until the next build.
+  const dir = project(t, { 'main.tex': MAIN });
+  const home = tempDir(t);
+  const main = path.join(dir, 'main.tex');
+  const pdf = path.join(buildFolder(home, main), 'main.pdf');
+  let busy = true;
+  const { run, calls } = fakeRun((call) => {
+    if (call.command.endsWith('latexmk')) { fs.writeFileSync(pdf, '%PDF'); return { code: 0 }; }
+    return busy ? { code: null, timedOut: true } : { code: 0, stdout: 'Output:x\nPage:3\nh:1\nv:2\nW:3\nH:1\n' };
+  });
+  const latex = createLatex({ home, log, run, tools });
+  await latex.build(main);
+  assert.deepEqual(await latex.places(main, [{ file: main, line: 4 }, { file: main, line: 9 }]), [null, null]);
+  busy = false;
+  assert.deepEqual((await latex.places(main, [{ file: main, line: 4 }, { file: main, line: 9 }])).map((place) => place?.page), [3, 3]);
+  assert.equal(calls.filter((call) => call.args[0] === 'view').length, 4);
+});
+
 test('findTool looks in the usual TeX folders too, since an app started from Finder has a bare PATH', (t) => {
   const bin = tempDir(t);
   fs.writeFileSync(path.join(bin, 'latexmk'), '#!/bin/sh\n', { mode: 0o755 });

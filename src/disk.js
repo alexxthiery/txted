@@ -218,7 +218,7 @@ export function createDiskSync({ view, loaded, onChange, io = browserIo }) {
   /** Start following the file on disk, and warn before the tab closes with text that is not kept anywhere. Browser only. */
   function watch() {
     setInterval(() => { if (!document.hidden) checkDisk(); }, POLL_MS);
-    document.addEventListener('visibilitychange', () => (document.hidden ? drafts.flush() : checkDisk()));
+    document.addEventListener('visibilitychange', () => (document.hidden ? drafts.flush({ leaving: true }) : checkDisk()));
     window.addEventListener('beforeunload', (event) => { if (!drafts.safe()) event.preventDefault(); });
   }
 
