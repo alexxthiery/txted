@@ -45,7 +45,7 @@ Put new logic in the lowest layer that can hold it: that is what makes it testab
 - Plain JavaScript ES modules. No framework, no TypeScript, no plugin system.
 - To run, txted needs Node only. Packages (CodeMirror, markdown-it, KaTeX, pdf.js) are build-time: they are `devDependencies`, bundled into `dist/`. Nothing reachable from `bin/txted.js` may import a package.
 - Adding, removing or updating a package changes three places together: `package.json`, `package-lock.json` (through `npm install`, never by hand) and the Dependencies table in `README.md`. `test/dependencies.test.js` fails when they disagree. A new package needs the owner's approval first.
-- One responsibility per file; keep files under about 200 lines. Each file starts with a comment saying what it owns. Comments say why, not what.
+- One responsibility per file. There is no line limit: split a file when it holds two responsibilities, not because it is long. Each file starts with a comment saying what it owns. Comments say why, not what.
 - Fail early and loud. No silent fallback to defaults, no empty `catch`. Errors name the file, key or value at fault.
 - Colors come from the CSS variables of `src/styles/theme.css`, never from a literal in a rule: a literal ignores the theme. The dark theme is one block of values there; the syntax colors of the source editor, for both themes, are in `src/ui/editortheme.js`.
 - Settings are validated in `server/config.js` and nowhere else.

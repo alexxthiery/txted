@@ -185,7 +185,6 @@ Keep it current: correct an entry that is no longer true instead of adding a con
 - Snapshot files are created with default permissions; they are protected by the folder (`0700`), not individually.
 - The 50 MB request limit (413) and the display helpers in `panels.js` have no test.
 - A parsed comment calls its text `text` and its comment `body`; `txted comments` prints the latter as `comment`.
-- Above the 200-line target: `src/main.js` (240 lines, the wiring of the page), `src/logic/disk.js` (218), and `server/latex.js` (243; the lookups are the part to move out), and `sidebar.js`, `mdview.js`, `texview.js` by a few lines each.
 - Markdown preview: no footnotes; a comment whose text spans several blocks is highlighted only in its first block; a comment inside an image description shows no note; a link to a heading of the same document (`#section`) goes nowhere.
 - Markdown preview: a huge table or a huge unbroken paragraph is one block and costs a third to two thirds of a second per redraw. Rows as blocks, with column widths taken from the source, would fix tables.
 - The browser's find does not see preview blocks that are not drawn.
