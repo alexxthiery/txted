@@ -15,7 +15,7 @@ server/                 the local server; Node built-ins only
   viewfile.js           a local file shown as it is in a browser tab: which type it is served as, what is refused
   routes.js             what each API route does
   picker.js             system "Save as" dialog (macOS)
-  texroot.js            which file is the main LaTeX document of a file; what that document includes
+  texroot.js            which file is the main LaTeX document of a file; what that document includes, and which documents it reads labels from
   texpaper.js           a LaTeX paper as a whole: comments and structure of every file, drafts included (Comments and Outline panels)
   latex.js              LaTeX builds (latexmk) into <home>/build/, their errors, source <-> PDF lookups (synctex)
   errors.js             InvalidInput (400) and ConflictError (409)
@@ -32,7 +32,7 @@ src/                    the browser page, bundled by esbuild into dist/; one fol
     outline.js          headings of a Markdown or LaTeX document; the outline of a paper made of several files
     paths.js            path comparisons, sort orders and relative dates for the file tree
     links.js            where a link or a picture address written in a document leads
-    texproject.js       \input/\include of a LaTeX text, "% !TEX" lines, TeX code that colors comments
+    texproject.js       \input/\include/\externaldocument of a LaTeX text, "% !TEX" lines, TeX code that colors comments
     texlog.js           errors in a TeX log; the changed files that made latexmk build
     synctex.js          answers of the synctex command
     notelayout.js       which comments to show as notes beside a PDF and where, how notes stack, whether a redraw is needed

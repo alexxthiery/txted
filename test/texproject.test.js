@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { includesOf, magicRoot, magicProgram, isRootDocument, pretexFor } from '../src/text/texproject.js';
+import { includesOf, externalsOf, magicRoot, magicProgram, isRootDocument, pretexFor } from '../src/text/texproject.js';
 import { TEX } from './helpers.js';
 
 test('includesOf lists the files a LaTeX text pulls in, with the extension TeX would add', () => {
@@ -33,6 +33,19 @@ test('includesOf ignores commented-out lines and commands that only start the sa
     '\\inputencoding{utf8}',
   ].join('\n');
   assert.deepEqual(includesOf(text), [{ kind: 'input', file: 'kept.tex', line: 1 }]);
+});
+
+test('externalsOf lists the documents whose labels a text reads, in each spelling of the command', () => {
+  // A book in volumes: Volume II names Volume I this way, and its references
+  // there print as "??" unless Volume I is built first.
+  const text = [
+    '\\externaldocument{one}',
+    '\\externaldocument[I-]{two}[two.pdf] \\externaldocument [II-][nocite] {volumes/three}',
+    '\\zexternaldocument*[z:]{four}',
+    '% \\externaldocument{old}',
+    'a later volume adds its own \\externaldocumentation{no} and \\externaldocument{ }',
+  ].join('\n');
+  assert.deepEqual(externalsOf(text), ['one.tex', 'two.tex', 'volumes/three.tex', 'four.tex']);
 });
 
 test('magicRoot reads "% !TEX root" near the top of the file, and only there', () => {

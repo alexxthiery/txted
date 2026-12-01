@@ -55,6 +55,22 @@ test('the folders of \\include targets are reported, since TeX writes an .aux fi
   assert.deepEqual(findProject(path.join(dir, 'main.tex')).auxFolders.sort(), ['appendix/proofs', 'sections']);
 });
 
+test('the documents named by \\externaldocument are reported, and are not part of this one', (t) => {
+  // Volume II reads the labels of Volume I: Volume I must be built first, but
+  // its files do not belong in the outline or the comments of Volume II.
+  const dir = tree(t, {
+    'two.tex': `${MAIN}\\input{preamble/refs}\\end{document}`,
+    'preamble/refs.tex': ['one', 'two', 'gone', 'fragment', 'elsewhere/three', 'redirected'].map((name) => `\\externaldocument[x-]{${name}}`).join('\n'),
+    'one.tex': `${MAIN}\\end{document}`,
+    'fragment.tex': 'no documentclass: nothing that can be built',
+    'elsewhere/three.tex': `${MAIN}\\end{document}`,
+    'redirected.tex': `% !TEX root = one.tex\n${MAIN}\\end{document}`,
+  });
+  const project = findProject(path.join(dir, 'two.tex'));
+  assert.deepEqual(project.externals, [path.join(dir, 'one.tex')]);
+  assert.deepEqual([...project.files].sort(), [path.join(dir, 'preamble/refs.tex'), path.join(dir, 'two.tex')]);
+});
+
 test('a "% !TEX root" line decides, even against a file that looks like the main one', (t) => {
   const dir = tree(t, {
     'main.tex': `${MAIN}\\input{sections/a}\\end{document}`,

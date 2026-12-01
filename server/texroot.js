@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { includesOf, magicRoot, isRootDocument } from '../src/text/texproject.js';
+import { includesOf, externalsOf, magicRoot, isRootDocument } from '../src/text/texproject.js';
 import { InvalidInput } from './errors.js';
 
 const SEARCH_LEVELS = 3; // parent folders searched for the main file
@@ -24,6 +24,7 @@ function projectOf(root) {
   const base = path.dirname(root); // TeX resolves every \input from the folder it runs in
   const files = new Set();
   const auxFolders = new Set();
+  const externals = new Set();
   const visit = (file) => {
     if (files.has(file)) return;
     const text = readText(file);
@@ -36,9 +37,15 @@ function projectOf(root) {
       if (include.kind === 'include' && inside) auxFolders.add(folder);
       visit(path.resolve(base, include.file));
     }
+    for (const name of externalsOf(text)) {
+      // Only a main document next to this one: TeX looks for "<name>.aux", which a build folder holds at its top.
+      const other = path.join(base, name);
+      const otherText = name.includes('/') || other === root ? '' : readText(other) ?? '';
+      if (isRootDocument(otherText) && !magicRoot(otherText)) externals.add(other);
+    }
   };
   visit(root);
-  return { root, files, auxFolders: [...auxFolders] };
+  return { root, files, auxFolders: [...auxFolders], externals: [...externals] };
 }
 
 /**
@@ -47,9 +54,10 @@ function projectOf(root) {
  * file itself if it has \documentclass, or a file with \documentclass in the
  * same folder or one of the folders above that includes it.
  * @param {string} filePath  absolute path
- * @returns {{root: string, files: Set<string>, auxFolders: string[]}}
+ * @returns {{root: string, files: Set<string>, auxFolders: string[], externals: string[]}}
  *   `files`: absolute paths of the main file and all it pulls in;
- *   `auxFolders`: folders (relative to the main file's) in which TeX writes .aux files.
+ *   `auxFolders`: folders (relative to the main file's) in which TeX writes .aux files;
+ *   `externals`: the main documents in the same folder whose labels this one reads (\externaldocument).
  * @throws {InvalidInput} when no main file can be found
  */
 export function findProject(filePath) {

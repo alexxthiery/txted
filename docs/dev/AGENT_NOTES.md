@@ -36,6 +36,7 @@ Keep it current: correct an entry that is no longer true instead of adding a con
 | Save as | macOS save panel via `osascript`; typed path elsewhere | user asked for real navigation |
 | LaTeX preview | the real PDF: `latexmk` on the saved files, drawn with pdf.js, jumps through `synctex`; built on save, not while typing | exact output with every package; half-typed LaTeX would show errors all the time; a document is written only by an explicit save |
 | LaTeX build files | `~/.txted/build/<hash of the main file>/` (`-outdir`) | documents often live in a synced folder (Dropbox, iCloud); `.aux` files there are noise |
+| References into another document (`\externaldocument`) | the named main documents of the same folder are built first, one level deep, and their build folders are put in `TEXINPUTS` | owner, 2026-12-01: a second volume showed 1450 "??", since each main file has its own build folder and TeX found no `main.aux`; one level is enough, because xr reads only the `.aux` of the documents named |
 | Comments in the PDF | text in the comment color, through TeX code passed with `-usepretex`; the note itself is not shown | needs nothing in the document; a margin note breaks in floats, footnotes and math |
 | Comments panel, LaTeX | lists the whole paper by file; this file's group comes from the editor, the others from the server, which reads a draft in place of the file when there is one | owner: on a `main.tex` made of `\input` lines the panel was empty; a comment just added in another file must not be missing |
 | Outline, LaTeX | the whole paper in reading order; the server gives headings and `\input` lines per file (draft or disk), the page assembles them with the open file taken from the editor (`paperOutline`) | owner: on a `main.tex` made of `\input` lines the outline was empty; assembling in the page keeps the open file live without sending its text |
@@ -122,6 +123,8 @@ Keep it current: correct an entry that is no longer true instead of adding a con
 
 - TeX does not create folders: with `-outdir`, `\include{sections/x}` fails on `sections/x.aux` unless `sections/` exists in the build folder. `latex.js` creates them from the include graph.
 - latexmk does not rerun after a failed build when no source changed ("Nothing to do", exit 12); the log of the failed run is still there and is parsed again. It also does not notice a change of `-usepretex` (the comment color).
+- latexmk records an `.aux` file that `\externaldocument` did not find as missing from the build folder and from the document folder, and never looks along `TEXINPUTS`: once the file can be found it still answers "Nothing to do". `latex.js` passes `-g` once per document and `.aux` file when the `.fls` of the last run does not name the file. After that run the file is a recorded input, and latexmk follows its changes by itself.
+- A main document can be typeset for itself and for a document that reads its labels at the same moment. Runs on one document go one after the other (`turns` in `latex.js`); a run never waits for another document, so two documents that read each other cannot block.
 - TeX records the folder it ran in with links resolved (`/private/var` for `/var`, the CloudStorage path for `~/Dropbox`). `synctex view` is therefore asked with a path relative to that folder, and `toSource` translates the answer back to the spelling the editor uses.
 - A page asks for a build each time it loads and each time the window gets the focus. That is a 70 ms no-op unless a file of the paper changed on disk; then it is a real TeX run, which looked like "a click rebuilt the PDF" to the owner while another program was editing the paper (2026-11-28). The build result now names the changed files (`changed`, from latexmk's `changed_user` list) and the badge shows them.
 - TeX wraps log lines at 79 characters; builds run with `max_print_line=10000` so that `file:line: message` stays on one line.
@@ -182,13 +185,13 @@ Keep it current: correct an entry that is no longer true instead of adding a con
 - Snapshot files are created with default permissions; they are protected by the folder (`0700`), not individually.
 - The 50 MB request limit (413) and the display helpers in `panels.js` have no test.
 - A parsed comment calls its text `text` and its comment `body`; `txted comments` prints the latter as `comment`.
-- Above the 200-line target: `src/main.js` (240 lines, the wiring of the page), `src/logic/disk.js` (218), and `sidebar.js`, `mdview.js`, `texview.js`, `server/latex.js` by a few lines each.
+- Above the 200-line target: `src/main.js` (240 lines, the wiring of the page), `src/logic/disk.js` (218), and `server/latex.js` (243; the lookups are the part to move out), and `sidebar.js`, `mdview.js`, `texview.js` by a few lines each.
 - Markdown preview: no footnotes; a comment whose text spans several blocks is highlighted only in its first block; a comment inside an image description shows no note; a link to a heading of the same document (`#section`) goes nowhere.
 - Markdown preview: a huge table or a huge unbroken paragraph is one block and costs a third to two thirds of a second per redraw. Rows as blocks, with column widths taken from the source, would fix tables.
 - The browser's find does not see preview blocks that are not drawn.
 - The paper-wide comment list is fetched when the panel opens and when the window gets the focus, not while typing; comments of other files cannot be removed from the list, only opened.
 - A draft is stored about a second after typing stops, when a file is left through txted, and when the page is hidden or closed. For a document above 60 kB the last can still be cut short in Safari; the browser's "leave?" question is then the safeguard.
-- LaTeX preview: no text layer (no selecting or searching in the PDF); jumps and notes are exact to the line; errors are listed in the pane but not marked in the editor's gutter; `\import` and `\subimport` are not followed when looking for the main file; warnings (undefined references) are not shown.
+- LaTeX preview: no text layer (no selecting or searching in the PDF); jumps and notes are exact to the line; errors are listed in the pane but not marked in the editor's gutter; `\import` and `\subimport` are not followed when looking for the main file; warnings (undefined references) are not shown; `\externaldocument` is followed only to a main file in the same folder, not `\externaldocument{../other/main}`.
 - Notes: many comments on neighbouring lines push each other down the column, away from their lines; a comment in a file with unsaved work elsewhere is placed by its draft line, which may differ from the built one; a note of another file cannot be edited in place, it opens that file.
 - LaTeX preview: line numbers are corrected for unsaved edits in the open file only (`lineMap`), not in other files of the project that have a draft.
 
@@ -196,7 +199,7 @@ Keep it current: correct an entry that is no longer true instead of adding a con
 
 - LaTeX: instant typeset preview of the formula under the cursor with KaTeX, using the macros of the preamble (the PDF only follows saves).
 - LaTeX: compile while typing, from a shadow copy of the changed file; error marks in the editor gutter; a text layer in the PDF.
-- `server/latex.js` (204 lines) holds builds and lookups; the lookups (`places`, `toSource`) are the part to move out.
+- `server/latex.js` (243 lines) holds builds and lookups; the lookups (`places`, `toSource`) are the part to move out.
 - `src/ui/sidebar.js` is at 208 lines since the paper-wide outline; the file tree is the part to move out. In `src/logic/disk.js`, `saveAs` is.
 - `txted comments <file>` lists one file; a whole-paper listing for agents would reuse `server/texpaper.js`.
 - Commenting from the rendered side: select text in the preview, press the comment key.

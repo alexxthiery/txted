@@ -136,6 +136,86 @@ test('one build at a time per document: requests made meanwhile share a single f
   assert.ok(results.every((result) => result === results[0]));
 });
 
+// A book in volumes: two.tex reads the labels of one.tex (\externaldocument of the xr package).
+const VOLUMES = {
+  'one.tex': `${MAIN}\\section{First}\\label{sec:first}\n\\include{parts/deep}\n\\end{document}\n`,
+  'parts/deep.tex': '\\section{Deep}\\label{sec:deep}\n',
+  'two.tex': '\\documentclass{article}\n\\usepackage{xr}\n\\externaldocument[I-]{one}\n\\begin{document}\nSee \\ref{I-sec:first} and \\ref{I-sec:deep}.\n\\end{document}\n',
+};
+const built = (calls) => calls.map((call) => call.args.at(-1));
+
+test('a document that reads the labels of another has that one built first, and TeX is told where its .aux is', async (t) => {
+  // Each main document has its own build folder, so TeX finds no one.aux by
+  // itself: every reference into the other volume printed as "??".
+  const dir = project(t, VOLUMES);
+  const home = tempDir(t);
+  const { run, calls } = fakeRun((call) => {
+    if (call.args.at(-1) === 'one.tex') assert.ok(fs.statSync(path.join(call.outdir, 'parts')).isDirectory(), 'the other document needs its folders too');
+    return { code: 0 };
+  });
+  const result = await createLatex({ home, log, run, tools }).build(path.join(dir, 'two.tex'));
+
+  assert.deepEqual(built(calls), ['one.tex', 'two.tex']);
+  assert.equal(calls[0].outdir, buildFolder(home, path.join(dir, 'one.tex')));
+  assert.equal(calls[1].env.TEXINPUTS, `${calls[0].outdir}:${process.env.TEXINPUTS ?? ''}`, 'the folder with one.aux, then what was searched before');
+  assert.equal(calls[0].env.TEXINPUTS, process.env.TEXINPUTS, 'a document that reads no other is run as before');
+  assert.deepEqual([result.root, result.ok, result.problem], [path.join(dir, 'two.tex'), true, undefined]);
+});
+
+test('a document typeset before the labels of the other could be read is typeset in full once more', async (t) => {
+  // latexmk recorded "one.aux is missing" and does not look where TeX would
+  // now find it: without -g it answers "nothing to do" and the "??" stay.
+  const dir = project(t, VOLUMES);
+  const home = tempDir(t);
+  const forced = [];
+  const { run } = fakeRun((call) => {
+    const name = call.args.at(-1);
+    if (name === 'one.tex') fs.writeFileSync(path.join(call.outdir, 'one.aux'), '');
+    else {
+      forced.push(call.args.includes('-g'));
+      // What TeX records once it has read the file.
+      if (forced.length === 2) fs.writeFileSync(path.join(call.outdir, 'two.fls'), `INPUT ${path.join(buildFolder(home, path.join(dir, 'one.tex')), 'one.aux')}\n`);
+    }
+    return { code: 0 };
+  });
+  const two = path.join(dir, 'two.tex');
+  fs.mkdirSync(buildFolder(home, two), { recursive: true });
+  fs.writeFileSync(path.join(buildFolder(home, two), 'two.fls'), 'INPUT two.tex\n'); // an earlier build that found no one.aux
+  const latex = createLatex({ home, log, run, tools });
+  await latex.build(two);
+  await latex.build(two);
+  await latex.build(two);
+  assert.deepEqual(forced, [true, false, false], 'forced once; not again when the document turns out not to read the file, nor once it has');
+});
+
+test('when the other document does not build, this one still is, and the result says what may be missing', async (t) => {
+  const dir = project(t, VOLUMES);
+  const { run, calls } = fakeRun((call) => ({ code: call.args.at(-1) === 'one.tex' ? 12 : 0 }));
+  const result = await createLatex({ home: tempDir(t), log, run, tools }).build(path.join(dir, 'two.tex'));
+  assert.deepEqual(built(calls), ['one.tex', 'two.tex']);
+  assert.equal(result.ok, true);
+  assert.match(result.problem, /one\.tex did not build/);
+});
+
+test('documents that read each other: no document is typeset by two processes at once, and nothing waits forever', async (t) => {
+  // Building one.tex for two.tex while one.tex is built for itself would run
+  // two latexmk in one folder; making each wait for the other would hang both.
+  const dir = project(t, { ...VOLUMES, 'one.tex': VOLUMES['one.tex'].replace('\\begin{document}', '\\externaldocument[II-]{two}\\begin{document}') });
+  const running = new Set();
+  const { run, calls } = fakeRun(async (call) => {
+    const name = call.args.at(-1);
+    assert.ok(!running.has(name), `two builds of ${name} ran at the same time`);
+    running.add(name);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    running.delete(name);
+    return { code: 0 };
+  });
+  const latex = createLatex({ home: tempDir(t), log, run, tools });
+  const results = await Promise.all(['one.tex', 'two.tex', 'one.tex', 'two.tex'].map((name) => latex.build(path.join(dir, name))));
+  assert.deepEqual(results.map((result) => path.basename(result.root)), ['one.tex', 'two.tex', 'one.tex', 'two.tex']);
+  assert.ok(calls.length >= 4);
+});
+
 test('lookups ask synctex with the built PDF and translate its answers', async (t) => {
   const dir = project(t, { 'main.tex': `${MAIN}\\input{sections/one}\\end{document}`, 'sections/one.tex': 'One' });
   const home = tempDir(t);
@@ -292,4 +372,28 @@ test('a real build: includes in sub-folders, comments without a macro definition
   assert.deepEqual(bad.errors.map((e) => [e.file, e.line, e.message]), [[one, 4, 'Undefined control sequence.']]);
   assert.deepEqual(bad.changed, ['sections/one.tex']);
   assert.deepEqual((await latex.build(one)).changed, [], 'nothing changed: nothing is named');
+});
+
+test('a real build: references into another document are resolved, also for a document built before the other existed', { skip: !HAS_TEX && 'needs latexmk and synctex' }, async (t) => {
+  const { 'one.tex': one, ...rest } = VOLUMES;
+  const dir = project(t, rest);
+  const home = tempDir(t);
+  const latex = createLatex({ home, log });
+  const two = path.join(dir, 'two.tex');
+  const unresolved = () => fs.readFileSync(path.join(buildFolder(home, two), 'two.log'), 'utf8').match(/Reference `[^']*' on page \d+ undefined/g) ?? [];
+
+  await latex.build(two);
+  assert.equal(unresolved().length, 2, 'no one.tex yet: both references are unknown');
+
+  fs.writeFileSync(path.join(dir, 'one.tex'), one);
+  const result = await latex.build(two);
+  assert.deepEqual([result.ok, result.errors, result.problem], [true, [], undefined], JSON.stringify(result));
+  assert.deepEqual(unresolved(), [], 'the label of one.tex and the one in its \\include are both found');
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['one.tex', 'parts', 'two.tex'], 'the document folder gets no build files');
+
+  // A section added in front: the numbers in two.tex follow without any change to two.tex.
+  fs.writeFileSync(path.join(dir, 'one.tex'), one.replace('\\section{First}', '\\section{Zero}\\section{First}'));
+  const again = await latex.build(two);
+  assert.match(fs.readFileSync(path.join(buildFolder(home, path.join(dir, 'one.tex')), 'one.aux'), 'utf8'), /\\newlabel\{sec:first\}\{\{2\}/);
+  assert.notEqual(again.pdf, result.pdf, 'two.tex was typeset again');
 });

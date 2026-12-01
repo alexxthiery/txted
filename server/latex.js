@@ -61,6 +61,8 @@ export function buildFolder(home, root) {
 }
 
 const mtimeOrNull = (file) => (fs.existsSync(file) ? fs.statSync(file).mtimeMs : null);
+const textOrEmpty = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '');
+const stemOf = (root) => path.basename(root).replace(/\.tex$/, '');
 const lastLines = (text, count) => text.split(/\r?\n/).filter((line) => line.trim()).slice(-count).join('\n');
 
 /**
@@ -72,22 +74,20 @@ const lastLines = (text, count) => text.split(/\r?\n/).filter((line) => line.tri
  */
 export function createLatex({ home, log, run = runProcess, tools = findTool }) {
   const queues = new Map(); // main file -> {running, waiting}: builds in progress
+  const turns = new Map(); // main file -> its last latexmk run, finished or not
+  const forced = new Set(); // "document, .aux of another": pairs for which a full run was asked already
 
   /** Paths that belong to the main document of `filePath`. */
   function placesOf(filePath) {
     const project = findProject(filePath);
     const folder = buildFolder(home, project.root);
-    const stem = path.basename(project.root).replace(/\.tex$/, '');
+    const stem = stemOf(project.root);
     return { project, folder, rootDir: path.dirname(project.root), pdf: path.join(folder, `${stem}.pdf`), logFile: path.join(folder, `${stem}.log`) };
   }
 
-  async function compile({ project, folder, rootDir, pdf, logFile }) {
+  /** One latexmk run on a main document, with what it needs in place. */
+  function runLatexmk({ project, folder, rootDir }, latexmk, folders) {
     const { root } = project;
-    const folders = searchPath();
-    const latexmk = tools('latexmk', folders);
-    if (!latexmk) {
-      return { root, ok: false, errors: [], changed: [], pdf: mtimeOrNull(pdf), ms: 0, problem: 'latexmk was not found. The LaTeX preview needs a TeX installation (TeX Live or MacTeX).' };
-    }
     fs.mkdirSync(folder, { recursive: true });
     // TeX writes an .aux file per \include, in the same sub-folder, and does not create folders.
     for (const sub of project.auxFolders) fs.mkdirSync(path.join(folder, sub), { recursive: true });
@@ -99,15 +99,53 @@ export function createLatex({ home, log, run = runProcess, tools = findTool }) {
     });
     const config = loadConfig(home);
     const pretex = pretexFor(config.syntax.tex, config.color);
+    // The labels of other documents (\externaldocument) are in their build folders: TeX is told to look there.
+    const others = project.externals.map((file) => buildFolder(home, file));
+    // latexmk does not notice that an .aux file it once missed can now be found, and answers "nothing to do".
+    const read = textOrEmpty(path.join(folder, `${stemOf(root)}.fls`));
+    const news = project.externals.map((file, index) => path.join(others[index], `${stemOf(file)}.aux`))
+      .filter((aux) => fs.existsSync(aux) && !read.includes(aux) && !forced.has(`${root}\n${aux}`));
+    for (const aux of news) forced.add(`${root}\n${aux}`);
     const args = [
       ...(ownSetup ? [] : [ENGINE_FLAG[magicProgram(fs.readFileSync(root, 'utf8')) ?? 'pdflatex']]),
+      ...(news.length ? ['-g'] : []),
       '-synctex=1', '-interaction=nonstopmode', '-file-line-error', `-outdir=${folder}`,
       ...(pretex ? [`-usepretex=${pretex}`] : []),
       path.basename(root),
     ];
-    const started = Date.now();
     // max_print_line: TeX wraps log lines at 79 characters otherwise, cutting file names in two.
-    const { code, stdout, timedOut } = await run(latexmk, args, { cwd: rootDir, env: { ...process.env, PATH: folders, max_print_line: '10000' }, timeoutMs: BUILD_TIMEOUT_MS });
+    const env = { ...process.env, PATH: folders, max_print_line: '10000' };
+    if (others.length) env.TEXINPUTS = [...others, process.env.TEXINPUTS ?? ''].join(':'); // ends with what was searched before
+    return run(latexmk, args, { cwd: rootDir, env, timeoutMs: BUILD_TIMEOUT_MS });
+  }
+
+  /**
+   * Typeset a main document, after any run on it that is under way: it may be asked for itself and
+   * for a document that reads its labels at once, and two runs in one folder corrupt each other's files.
+   */
+  function typeset(places, latexmk, folders) {
+    const { root } = places.project;
+    const turn = (turns.get(root) ?? Promise.resolve()).then(() => runLatexmk(places, latexmk, folders));
+    turns.set(root, turn.catch(() => {}));
+    return turn;
+  }
+
+  async function compile(places) {
+    const { project, rootDir, pdf, logFile } = places;
+    const { root } = project;
+    const folders = searchPath();
+    const latexmk = tools('latexmk', folders);
+    if (!latexmk) {
+      return { root, ok: false, errors: [], changed: [], pdf: mtimeOrNull(pdf), ms: 0, problem: 'latexmk was not found. The LaTeX preview needs a TeX installation (TeX Live or MacTeX).' };
+    }
+    const started = Date.now();
+    // The documents whose labels this one reads come first. Only they: what they read in turn is their own matter.
+    const unbuilt = [];
+    for (const other of project.externals) {
+      const outcome = await typeset(placesOf(other), latexmk, folders);
+      if (outcome.code !== 0 || outcome.timedOut) unbuilt.push(path.basename(other));
+    }
+    const { code, stdout, timedOut } = await typeset(places, latexmk, folders);
     const ms = Date.now() - started;
 
     const errors = timedOut || !fs.existsSync(logFile) ? [] :
@@ -115,6 +153,7 @@ export function createLatex({ home, log, run = runProcess, tools = findTool }) {
     const result = { root, ok: code === 0, errors, changed: changedSources(stdout), pdf: mtimeOrNull(pdf), ms };
     if (timedOut) result.problem = `the build took longer than ${BUILD_TIMEOUT_MS / 1000} s and was stopped`;
     else if (code !== 0 && errors.length === 0) result.problem = `the build failed. latexmk said:\n${lastLines(stdout, 6)}`;
+    else if (unbuilt.length) result.problem = `${unbuilt.join(', ')} did not build: references into ${unbuilt.length === 1 ? 'it' : 'them'} may show as "??". Open ${unbuilt.length === 1 ? 'it' : 'them'} to see why.`;
     log.info('latex-build', { root, ok: result.ok, errors: errors.length, ms });
     return result;
   }

@@ -75,6 +75,7 @@ It needs `latexmk` and `synctex` (part of TeX Live and MacTeX); without them the
 - The PDF is rebuilt each time you save (`Cmd-S`), and when the file changes on disk. A 35-page paper takes about half a second. The previous pages stay on screen until the new ones are ready, at the same place.
 - The PDF follows the files on disk, whoever changes them. When another program (an agent, git, another editor) changed a file of the paper, the next time txted looks (a file is opened, or the window comes back to the front) the PDF is rebuilt, and the tag at the top right names the file: "Built in 3.9 s: scale.tex changed".
 - It is always the whole paper. A file pulled in with `\input`, `\include` or `\subfile` is built through its main file: the one named by a first line `% !TEX root = ../main.tex`, or else the file with `\documentclass`, in the same folder or up to three folders above, that includes it.
+- A document that reads the labels of another one (`\externaldocument{main}` of the `xr` packages, as the later volume of a book does) has that other document built first, so references into it show their numbers and not "??". The other document must be a main file in the same folder. The first build then takes the time of both.
 - Click anywhere in the PDF to put the cursor on that source line. When the text comes from another file of the paper, that file opens at the line; unsaved work in the file you leave is kept as a draft.
 - The links of the PDF work: a click on a table-of-contents entry, a reference or a citation goes there inside the PDF, and a **Back** button at the top right returns to where you were. A web address opens in a new tab. Links light up under the pointer; a click anywhere else on the page goes to the source.
 - Moving the cursor in the source marks the matching line in the PDF and scrolls it into view. Both directions stay right while you have unsaved edits.
@@ -177,6 +178,7 @@ Changing delimiters does not convert comments already written in your files.
 | Config error at start | Fix the named setting in `~/.txted/config.json`, or move the file away to return to defaults |
 | LaTeX preview: "latexmk was not found" | Install TeX Live or MacTeX. txted looks in your `PATH`, then in `/Library/TeX/texbin`, `/usr/local/bin`, `/opt/homebrew/bin` |
 | LaTeX preview: "cannot tell which file is the main document" | Add a first line to the file: `% !TEX root = <path of the main file>` |
+| LaTeX preview: "... did not build: references into it may show as ??" | The document reads labels of another one that has errors. Open that one, fix what its preview lists, save |
 | LaTeX preview looks stuck on old errors | Delete the document's folder under `~/.txted/build/`; the next save builds from scratch |
 
 The log is `~/.txted/server.log`, one JSON object per line; it records events and paths, never file contents.

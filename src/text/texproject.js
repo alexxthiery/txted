@@ -5,6 +5,7 @@
 const MAGIC_LINES = 20; // "% !TEX ..." directives count only this close to the top
 const ENGINES = ['pdflatex', 'xelatex', 'lualatex'];
 const INCLUDE = /\\(input|include|subfile|bibliography|addbibresource)(?![A-Za-z])\s*\{([^{}]*)\}/g;
+const EXTERNAL = /\\z?externaldocument\*?(?![A-Za-z])\s*(?:\[[^\]]*\]\s*)*\{([^{}]*)\}/g;
 const KIND = { input: 'input', subfile: 'input', include: 'include', bibliography: 'bib', addbibresource: 'bib' };
 
 /** The text without TeX comments: from a % that is not escaped to the end of the line. */
@@ -35,6 +36,15 @@ export function includesOf(text) {
     }
   }
   return found;
+}
+
+/**
+ * The other documents whose labels a LaTeX text reads (\externaldocument of
+ * xr and xr-hyper, \zexternaldocument of zref-xr), as .tex files, as written.
+ * @returns {string[]}
+ */
+export function externalsOf(text) {
+  return [...withoutComments(text).matchAll(EXTERNAL)].map((match) => match[1].trim()).filter(Boolean).map((name) => withExtension(name, 'tex'));
 }
 
 function magic(text, key) {
