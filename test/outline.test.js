@@ -32,6 +32,18 @@ test('markdown: titles are shown as read, without comment markup or emphasis mar
   assert.deepEqual(md(source), [[2, 'Intro to bold and code', 0]]);
 });
 
+test('markdown: the attributes Pandoc reads after a title are not part of it', () => {
+  // The outline listed "Introduction {.unnumbered}".
+  assert.deepEqual(md('## Introduction {.unnumbered}\n\n## Details {#appendix-a}\n\nSetext {-}\n---\n\n## A set {x}'),
+    [[2, 'Introduction', 0], [2, 'Details', 2], [2, 'Setext', 4], [2, 'A set {x}', 7]]);
+});
+
+test('markdown: the header of settings holds no heading', () => {
+  // Its last setting and its closing "---" would read as an underlined title, a "#" in it as a heading.
+  const source = ['---', 'title: A study', '# a YAML comment', 'fontsize: 11pt', '---', '', '## Introduction'].join('\n');
+  assert.deepEqual(md(source), [[2, 'Introduction', 6]]);
+});
+
 test('latex: sectioning commands are listed, with levels in their usual order', () => {
   const source = ['\\documentclass{article}', '\\begin{document}', '\\section{Introduction}', 'text', '\\subsection*{Setting}', '\\subsubsection[short]{A long title}', '\\section{Results}', '\\end{document}'].join('\n');
   assert.deepEqual(tex(source), [[2, 'Introduction', 2], [3, 'Setting', 4], [4, 'A long title', 5], [2, 'Results', 6]]);

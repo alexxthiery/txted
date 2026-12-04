@@ -21,7 +21,7 @@ import 'katex/dist/katex.min.css';
 import { createMarkdownRenderer } from '../text/mdpreview.js';
 import { blockAtLine, patchPlan, visualLines } from '../text/locate.js';
 import { clickedWord } from './mdclick.js';
-import { imageAddress } from '../text/links.js';
+import { imageAddress, linkTarget } from '../text/links.js';
 import { followLinksIn } from './followlink.js';
 import { el } from './dom.js';
 
@@ -157,6 +157,11 @@ export function createMarkdownView(container, getSyntax, { path, jump }) {
     const hit = blockOf(event);
     if (!hit) return null;
     const { element, block } = hit;
+    // A link to a place in the document ([1](#ref-1)) leads to that place.
+    const link = event.target.closest('a[href]');
+    const target = link && linkTarget(link.getAttribute('href'), path);
+    const named = target?.kind === 'here' ? renderer.lineOf(target.id) : null;
+    if (named !== null) return { line: named, column: 0 };
     // The clicked word when it can be found in the block's source, else the start of the clicked part (a list item, a table row).
     const part = event.target.closest('[data-l]');
     const place = clickedWord(event, element, lines.slice(block.from, block.to).join('\n')) ?? { line: part ? Number(part.dataset.l) : 0, column: 0 };

@@ -54,6 +54,7 @@ docker run --rm --ipc=host -v /tmp/txted-linux:/app -w /app mcr.microsoft.com/pl
 | `sidebar` | file tree, drafts kept when switching files, outline |
 | `save-as`, `save-dialog` | Save as with a typed path, and through the system dialog (replaced by a stand-in) |
 | `markdown-preview`, `long-document`, `links` | rendering, math, comments, jumps; a 1 MB document; links and pictures |
+| `pandoc-markdown` | a paper written for Pandoc: title block from the header of settings, TeX environments, boxes, hidden attributes, a citation that leads to its reference |
 | `latex-preview`, `pdf-links`, `build-reason`, `pdf-notes` | the built PDF, its links, why it was rebuilt, comments as notes beside it (need TeX) |
 | `paper-comments`, `paper-outline` | the panels of a LaTeX paper made of several files |
 | `paper-syntax` | a paper keeps one way of writing comments: the first comment of a file follows the paper, not the delimiters of this machine; the authors' own build still passes (that part needs TeX) |

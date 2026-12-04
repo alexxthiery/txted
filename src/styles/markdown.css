@@ -39,7 +39,8 @@
 .pv-block blockquote { padding: 0.05em 0 0.05em 16px; border-left: 2px solid color-mix(in srgb, var(--accent) 45%, var(--border)); color: color-mix(in srgb, var(--text) 70%, var(--bg)); }
 .pv-block blockquote > :last-child { margin-bottom: 0; }
 /* Tables as in a printed paper: a rule above, one under the headings, one below; no grid. */
-.pv-block table { border-collapse: collapse; border-top: 1.5px solid var(--pv-rule); border-bottom: 1.5px solid var(--pv-rule); font-size: 0.95em; }
+.pv-block table { margin-left: auto; margin-right: auto; border-collapse: collapse; border-top: 1.5px solid var(--pv-rule); border-bottom: 1.5px solid var(--pv-rule); font-size: 0.95em; }
+.pv-block .pv-caption { text-align: center; margin-bottom: 0.5em; } /* "Table 1. ..." above its table */
 .pv-block th, .pv-block td { padding: 5px 22px 5px 4px; text-align: left; vertical-align: top; }
 .pv-block th { border-bottom: 1px solid var(--pv-rule); font-weight: 600; }
 .pv-block th:last-child, .pv-block td:last-child { padding-right: 4px; }
@@ -48,6 +49,17 @@
 .pv-block a { color: var(--accent); text-decoration: underline 1px color-mix(in srgb, var(--accent) 40%, transparent); text-underline-offset: 0.16em; transition: text-decoration-color 0.12s; }
 .pv-block a:hover { text-decoration-color: currentColor; }
 .pv-math { margin: 0 0 var(--pv-gap); overflow-x: auto; }
+/* The title block made of the header of settings (front matter). */
+.pv-title { text-align: center; margin: 0.4em 0 1.9em; }
+.pv-title h1 { margin: 0 0 0.3em; }
+.pv-title p { margin: 0.3em 0 0; }
+.pv-title .pv-subtitle { font-size: 1.16em; margin-bottom: 0.9em; }
+.pv-title .pv-author { font-size: 1.05em; }
+.pv-title .pv-date { color: var(--muted); font-size: 0.95em; }
+/* A fenced div with a title: a definition, an example, a key point. */
+.pv-box { margin: 0 0 var(--pv-gap); padding: 0.8em 1.05em; border-radius: 7px; background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.pv-box > :last-child, .pv-box > :last-child > :last-child { margin-bottom: 0; }
+.pv-block .pv-box-title { font-weight: 600; margin-bottom: 0.3em; }
 
 /* Comments in the preview: same color as in the source. */
 .pv-cmt {

@@ -12,14 +12,18 @@
 //             data-l="<line offset inside the block>"
 //
 // What is shown: Markdown, TeX math, the user's comments as highlighted text
-// followed by a note. HTML in the document is shown as text and never run;
-// HTML comments (used as labels) are hidden.
+// followed by a note, and what a paper written for Pandoc adds: the header of
+// settings as a title block (frontmatter.js), boxes, attributes (mdpandoc.js).
+// HTML in the document is shown as text and never run; HTML comments (used as
+// labels) are hidden.
 
 import MarkdownIt from 'markdown-it';
 import katex from 'katex';
 import { parseComments } from './comments.js';
 import { withoutSyntaxLine } from './filesyntax.js';
+import { frontMatter } from './frontmatter.js';
 import { mathPlugin } from './mdmath.js';
+import { pandocPlugin, identifiersOf, isRawTex } from './mdpandoc.js';
 
 // Comments are replaced by markers before Markdown is parsed, so that the
 // commented text is still rendered as Markdown; the markers become tags in
@@ -104,11 +108,17 @@ function* pieces(tokens) {
   }
 }
 
-/** A paragraph that shows nothing, e.g. one that held only a label comment. Decided from the tokens, without rendering. */
+/** A paragraph that shows nothing: one that held only a label comment, or only TeX commands. Decided from the tokens, without rendering. */
 function isInvisible(group) {
   if (group.length !== 3 || group[0].type !== 'paragraph_open') return false;
-  return group[1].children.every((child) => child.type === 'html_comment' || child.type === 'softbreak' ||
+  return isRawTex(group[1].content) || group[1].children.every((child) => child.type === 'html_comment' || child.type === 'softbreak' ||
     (child.type === 'text' && child.content.replace(ANY_MARK, '').trim() === ''));
+}
+
+/** Whether a piece is the caption of the table that follows it: a paragraph that starts with "**Table 1.**", after its label comment if it has one. */
+function isCaption(piece, next) {
+  return piece.part === '' && piece.tokens[0].type === 'paragraph_open' && next?.tokens[0].type === 'table_open' &&
+    /^(?:\s*<!--.*?-->)*\s*\*\*Table\b/s.test(piece.tokens[1].content.replace(ANY_MARK, ''));
 }
 
 /** Turn markers into tags. Markers that ended up inside a tag (an attribute) are dropped. */
@@ -124,10 +134,23 @@ function finish(html, notes) {
 }
 
 /**
+ * The title block a header of settings is drawn as.
+ * @param {ReturnType<typeof frontMatter>['fields']} fields
+ * @param {(text: string) => string} inline  HTML for a line of Markdown
+ */
+function titleBlock(fields, inline) {
+  const part = (tag, name, between) => (fields[name]
+    ? `<${tag}${name === 'title' ? '' : ` class="pv-${name}"`} data-l="${fields[name].line}">${fields[name].lines.map(inline).join(between)}</${tag}>`
+    : '');
+  return `<header class="pv-title">${part('h1', 'title', '<br>')}${part('p', 'subtitle', '<br>')}${part('p', 'author', ', ')}${part('p', 'date', '<br>')}</header>\n`;
+}
+
+/**
  * @param {object} [options]
  * @param {(tex: string, display: boolean) => string} [options.renderMath]  HTML for a formula; KaTeX by default
  * @param {(src: string) => string} [options.imageUrl]  the address to load a picture from, given the one written; unchanged by default
- * @returns {{render: (text: string, syntax: import('./comments.js').Syntax) => object[]}}
+ * @returns {{render: (text: string, syntax: import('./comments.js').Syntax) => object[], lineOf: (id: string) => number|null}}
+ *   `lineOf`: the source line (0-based) of the place that carries an identifier ({#id}) in the text rendered last; null when none does.
  */
 export function createMarkdownRenderer({ renderMath = katexMath, imageUrl = (src) => src } = {}) {
   const md = new MarkdownIt(); // default options: HTML in the source is escaped, unsafe links are not linked
@@ -138,6 +161,7 @@ export function createMarkdownRenderer({ renderMath = katexMath, imageUrl = (src
     const closing = tex.match(/\d+/g) ?? [];
     return opening.join('') + renderMath(tex.replace(ANY_MARK, ''), display) + closing.join('');
   });
+  pandocPlugin(md);
   md.inline.ruler.before('text', 'html_comment', hideHtmlComment);
   md.renderer.rules.html_comment = () => '';
   const drawImage = md.renderer.rules.image;
@@ -151,10 +175,16 @@ export function createMarkdownRenderer({ renderMath = katexMath, imageUrl = (src
 
   let cache = new Map(); // key -> html already produced, for the blocks of the last render
   let references = '';
+  let anchors = new Map(); // identifier -> source line, for the text rendered last
 
   return {
+    lineOf: (id) => anchors.get(id) ?? null,
     render(text, syntax) {
-      const { source, notes } = markComments(text, syntax);
+      const { source: marked, notes } = markComments(text, syntax);
+      const lines = marked.split('\n');
+      // The header of settings is not Markdown: blank lines stand in for it, so the lines below keep their numbers.
+      const header = frontMatter(lines);
+      const source = header ? '\n'.repeat(header.end) + lines.slice(header.end).join('\n') : marked;
       const env = {};
       const tokens = md.parse(source, env);
       // Reference links are the one way a block depends on another one.
@@ -162,34 +192,51 @@ export function createMarkdownRenderer({ renderMath = katexMath, imageUrl = (src
       if (defined !== references) cache = new Map();
       references = defined;
 
-      const lines = source.split('\n');
       const used = new Map();
-      const blocks = [];
-      for (const { tokens: group, map, part, first } of pieces(tokens)) {
-        if (!map || isInvisible(group)) continue;
-        const from = map[0];
-        let to = map[1];
-        while (to > from + 1 && lines[to - 1].trim() === '') to--; // a range may include the blank line after it
+      /** The block of lines [from, to), whose html `draw` produces when it is first asked for. `kind`: see the key. */
+      const block = (from, to, part, first, draw, kind = '') => {
         const slice = lines.slice(from, to).join('\n');
-        // What the html depends on besides the slice is part of the key: the notes, and an item's list type and number.
-        const key = slice + '\u0000' + part + '\u0000' + [...slice.matchAll(MARKER)].map((m) => notes[m[2]]).join('\u0000');
+        // What the html depends on besides the slice is part of the key: the notes, an item's list type and number, being a caption.
+        const key = slice + '\u0000' + part + kind + '\u0000' + [...slice.matchAll(MARKER)].map((m) => notes[m[2]]).join('\u0000');
         if (cache.has(key)) used.set(key, cache.get(key));
-        blocks.push({
+        return {
           from,
           to,
           key,
           part: part !== '',
           first,
           get html() {
-            if (!used.has(key)) {
-              for (const token of group) {
-                if (token.map && token.nesting === 1) token.attrSet('data-l', String(token.map[0] - from));
-              }
-              used.set(key, finish(md.renderer.render(group, md.options, env), notes));
-            }
+            if (!used.has(key)) used.set(key, finish(draw(), notes));
             return used.get(key);
           },
-        });
+        };
+      };
+
+      const blocks = [];
+      if (header && Object.keys(header.fields).length > 0) {
+        blocks.push(block(0, header.end, '', false, () => titleBlock(header.fields, (value) => md.renderInline(value, env))));
+      }
+      anchors = new Map();
+      const all = [...pieces(tokens)];
+      for (const [index, piece] of all.entries()) {
+        const { tokens: group, map, part, first } = piece;
+        if (!map || isInvisible(group)) continue;
+        const caption = isCaption(piece, all[index + 1]);
+        if (caption) group[0].attrSet('class', 'pv-caption');
+        const from = map[0];
+        let to = map[1];
+        while (to > from + 1 && lines[to - 1].trim() === '') to--; // a range may include the blank line after it
+        for (const token of group) {
+          for (const id of identifiersOf(token)) {
+            if (!anchors.has(id)) anchors.set(id, token.map?.[0] ?? from); // the first place that carries a name is the one
+          }
+        }
+        blocks.push(block(from, to, part, first, () => {
+          for (const token of group) {
+            if (token.map && token.nesting === 1) token.attrSet('data-l', String(token.map[0] - from));
+          }
+          return md.renderer.render(group, md.options, env);
+        }, caption ? 'caption' : ''));
       }
       cache = used;
       return blocks;

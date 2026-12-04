@@ -20,14 +20,14 @@ function unescaped(text) {
 /**
  * @param {string} href          as written in the document; the Markdown renderer has percent-encoded spaces
  * @param {string} documentPath  absolute path of the document that holds it
- * @returns {{kind: 'web', url: string} | {kind: 'document', path: string} | {kind: 'file', path: string} | {kind: 'here'}}
+ * @returns {{kind: 'web', url: string} | {kind: 'document', path: string} | {kind: 'file', path: string} | {kind: 'here', id: string}}
  *   web: leads outside this machine; document: a file txted edits; file: any other
- *   file or folder of this machine; here: a place in the document itself
+ *   file or folder of this machine; here: a place in the document itself, named by `id` ('' when the link names none)
  */
 export function linkTarget(href, documentPath) {
   if (OUTSIDE.test(href)) return { kind: 'web', url: href };
   const name = href.replace(/[?#].*$/s, ''); // what follows is for a web server, or names a place inside the file
-  if (name === '') return { kind: 'here' };
+  if (name === '') return { kind: 'here', id: unescaped(/#(.*)$/s.exec(href)?.[1] ?? '') };
   const path = resolvePath(dirname(documentPath), unescaped(name));
   return { kind: isDocument(path) ? 'document' : 'file', path };
 }

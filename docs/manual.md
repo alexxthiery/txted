@@ -58,7 +58,14 @@ A pane that was hidden opens at the place you were looking at in the other one.
 - The preview follows your typing; only the paragraph or list item you edit is redrawn.
 - Long documents stay fast: only the part near what you are looking at is drawn, the rest appears as you scroll. The browser's own find (`Cmd-F` in the preview) therefore only sees the drawn part; search in the source instead.
 - A single very large table or unbroken paragraph is redrawn as a whole. Typing stays smooth, but the preview then waits for a pause before it catches up.
-- Math between `$...$` and `$$...$$` is typeset with KaTeX.
+- Math between `$...$` and `$$...$$` is typeset with KaTeX. So are the display environments of amsmath written without `$$`, as Pandoc reads them: `\begin{align*} ... \end{align*}`, and `equation`, `gather`, `alignat`. Formulas carry no numbers and `\label` is dropped.
+- A paper written for Pandoc is drawn as one:
+  - the header of settings at the top (`---`, `title: ...`, `---`) becomes a title block with its title, subtitle, author and date; its other settings are not shown;
+  - a fenced div with a title (`::: {.keypoint title="In brief"}` ... `:::`) is a box, and a definition, an example, a theorem or a proof names itself in the title of its box;
+  - the attributes after a heading (`{#sec:intro .unnumbered}`) and of a span (`[text]{.smallcaps}`, `[]{#ref-1}`) are hidden, also in the outline;
+  - `--` and `---` are dashes, and a line that holds only a TeX command (`\appendix`, `\newpage`) is not drawn.
+- Tables are centred, and so is a caption written above one as a paragraph that starts with `**Table 1.**`.
+- A link to a place in the document leads there: `[1](#ref-1)` goes to the heading, div or span that carries `{#ref-1}`.
 - In Split, click anywhere in the preview to put the cursor on that word in the source. Drag to select text instead of jumping.
 - In Preview, which is for reading, a click stays in the preview; it only marks the place, so the source is there when you switch back.
 - Moving the cursor in the source marks the matching part of the preview and scrolls it into view.
@@ -256,6 +263,7 @@ On GitHub, every push installs from a clean checkout, builds and runs the unit t
 ## Limits
 
 - The Markdown preview has no footnotes, and a comment whose text spans several paragraphs is highlighted only in part.
+- Of Pandoc's Markdown the preview draws what [Preview (Markdown)](#preview-markdown) lists, not more: no citations (`[@key]`), no cross-references, no numbers on formulas and theorems, no attributes on pictures and links, no link to a heading by the name Pandoc generates for it. An environment KaTeX does not know (`multline`, `flalign`, `eqnarray`) is shown as its source, in red.
 - The LaTeX preview follows saves, not typing. Its jumps and its notes are exact to the line, not to the word; after heavy unsaved rewriting a note can sit a line or two off until you save. Text in the PDF cannot be selected or searched. A change of the comment color shows in the PDF after the next change to the document.
 - Comments cannot be nested or overlap.
 - Comments are rewritten in another syntax one file at a time, from the Settings panel; there is no rewrite of a whole folder or paper. To move a paper to another macro, rewrite each of its files and define the new macro in the preamble.

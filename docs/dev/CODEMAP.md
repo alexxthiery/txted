@@ -28,8 +28,11 @@ src/                    the browser page, bundled by esbuild into dist/; one fol
     filetypes.js        file extension -> file type (shared with the CLI)
     textdiff.js         smallest replacement between two texts; line numbers across it
     locate.js           rendered block <-> source line, which blocks to redraw, placeholder height
-    mdmath.js           $...$ and $$...$$ rules for markdown-it
-    mdpreview.js        Markdown text -> blocks {from, to, key, part, html}; html made on demand
+    mdmath.js           $...$, $$...$$ and \begin{align} ... rules for markdown-it
+    mdattrs.js          Pandoc's attribute lists: {#id .class key="value"}
+    mdpandoc.js         what Pandoc's Markdown adds, for markdown-it: fenced divs, heading attributes, spans, dashes, raw TeX lines
+    frontmatter.js      the header of settings of a Markdown file (YAML front matter): where it ends, its title, author, date
+    mdpreview.js        Markdown text -> blocks {from, to, key, part, html}; html made on demand; where an identifier is
     outline.js          headings of a Markdown or LaTeX document; the outline of a paper made of several files
     paths.js            path comparisons, sort orders and relative dates for the file tree
     links.js            where a link or a picture address written in a document leads

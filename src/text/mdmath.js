@@ -1,4 +1,5 @@
-// TeX math for markdown-it: $...$ inline, $$...$$ display. Pure, no DOM.
+// TeX math for markdown-it: $...$ inline, $$...$$ display, and the display
+// environments of amsmath written without $$ (\begin{align} ...). Pure, no DOM.
 // The rules only find the math; how it is drawn is the caller's `renderMath`.
 
 // Inline: $x$ or $$x$$ inside a line of text.
@@ -60,6 +61,45 @@ function blockMath(state, startLine, endLine, silent) {
   return true;
 }
 
+// The environments of amsmath that are a displayed formula by themselves.
+const ENVIRONMENT = /^\\begin\{(equation|align|gather|alignat|multline|flalign|eqnarray)(\*?)\}/;
+
+/**
+ * An environment as it is given to the renderer: without a number and without labels.
+ * Each formula is typeset alone, so every numbered one would be number (1); KaTeX does not know \label.
+ */
+function unnumbered(tex, name) {
+  return tex.replace(/\\label\{[^{}]*\}/g, '').replace(`\\begin{${name}}`, `\\begin{${name}*}`).replace(new RegExp(`\\\\end\\{${name}\\}\\s*$`), `\\end{${name}*}`);
+}
+
+// Block: \begin{align} ... \end{align} written without $$, as Pandoc reads it. The closing line must end with the \end,
+// and no line in between may be blank.
+function blockEnvironment(state, startLine, endLine, silent) {
+  if (state.sCount[startLine] - state.blkIndent >= 4) return false; // indented code
+  if (state.src.charCodeAt(state.bMarks[startLine] + state.tShift[startLine]) !== 0x5C /* \ */) return false;
+  const textOf = (line) => state.src.slice(state.bMarks[line] + state.tShift[line], state.eMarks[line]);
+  const opening = ENVIRONMENT.exec(textOf(startLine));
+  if (!opening) return false;
+  const closing = `\\end{${opening[1]}${opening[2]}}`;
+  let line = startLine;
+  while (!textOf(line).trimEnd().endsWith(closing)) {
+    // Never closed: ordinary text. A blank line ends the search, as it ends the environment in TeX:
+    // a \begin being typed must not take everything down to the next formula with it.
+    if (++line >= endLine || textOf(line).trim() === '') return false;
+  }
+  if (silent) return true;
+
+  const lines = [];
+  for (let i = startLine; i <= line; i++) lines.push(textOf(i));
+  const token = state.push('math_block', 'math', 0);
+  token.block = true;
+  token.content = unnumbered(lines.join('\n').trimEnd(), opening[1]);
+  token.markup = opening[0];
+  token.map = [startLine, line + 1];
+  state.line = line + 1;
+  return true;
+}
+
 /**
  * markdown-it plugin.
  * @param {object} md  a MarkdownIt instance
@@ -69,6 +109,7 @@ export function mathPlugin(md, renderMath) {
   md.inline.ruler.before('escape', 'math_inline', inlineMath);
   // `alt`: display math may start right after a line of text, without a blank line.
   md.block.ruler.before('fence', 'math_block', blockMath, { alt: ['paragraph', 'reference', 'blockquote', 'list'] });
+  md.block.ruler.before('fence', 'math_environment', blockEnvironment, { alt: ['paragraph', 'reference', 'blockquote', 'list'] });
   md.renderer.rules.math_inline = (tokens, index) => renderMath(tokens[index].content, tokens[index].markup === '$$');
   md.renderer.rules.math_block = (tokens, index) => `<div class="pv-math">${renderMath(tokens[index].content, true)}</div>\n`;
 }

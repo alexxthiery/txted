@@ -31,10 +31,12 @@ test('an address with a scheme, or with a host, leads outside and is kept as wri
   }
 });
 
-test('a link to a place in the document itself leads nowhere else', () => {
-  assert.deepEqual(linkTarget('#results', DOC), { kind: 'here' });
-  assert.deepEqual(linkTarget('', DOC), { kind: 'here' });
-  assert.deepEqual(linkTarget('?x=1', DOC), { kind: 'here' });
+test('a link to a place in the document itself leads nowhere else, and names the place', () => {
+  // The name is what the preview looks up to follow a citation written [1](#ref-1).
+  assert.deepEqual(linkTarget('#results', DOC), { kind: 'here', id: 'results' });
+  assert.deepEqual(linkTarget('#def:h%C3%A9ritabilit%C3%A9', DOC), { kind: 'here', id: 'def:héritabilité' });
+  assert.deepEqual(linkTarget('', DOC), { kind: 'here', id: '' });
+  assert.deepEqual(linkTarget('?x=1', DOC), { kind: 'here', id: '' });
 });
 
 test('viewUrl is the address at which the server shows a local file, whatever its name holds', () => {

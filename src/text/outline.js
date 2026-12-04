@@ -3,6 +3,8 @@
 // preview is closed, and LaTeX has no parser here at all.
 
 import { parseComments } from './comments.js';
+import { frontMatter } from './frontmatter.js';
+import { trailingAttributes } from './mdattrs.js';
 
 /**
  * @typedef {{level: number, title: string, line: number}} Heading
@@ -24,15 +26,12 @@ function withoutComments(text, syntax) {
 const tidy = (title) => title.replace(/\s+/g, ' ').trim();
 
 function markdownOutline(lines, syntax) {
-  // A title as it reads: no comment markup, no label comment, no emphasis marks.
-  const clean = (raw) => tidy(withoutComments(raw, syntax).replace(/<!--.*?-->/g, '').replace(/\*+|`/g, ''));
+  // A title as it reads: no comment markup, no label comment, no attributes ({#id}), no emphasis marks.
+  const clean = (raw) => tidy(trailingAttributes(withoutComments(raw, syntax).replace(/<!--.*?-->/g, '')).text.replace(/\*+|`/g, ''));
   const headings = [];
   let fence = null; // the ``` or ~~~ that opened the code block we are in
   let math = false; // inside a $$ ... $$ block
-  let start = 0;
-  if (lines[0]?.trim() === '---') { // front matter: its closing --- is not an underline
-    start = lines.findIndex((line, i) => i > 0 && /^(---|\.\.\.)\s*$/.test(line)) + 1;
-  }
+  const start = frontMatter(lines)?.end ?? 0; // the closing --- of a header of settings is not an underline
   for (let i = start; i < lines.length; i++) {
     const line = lines[i];
     const fenceMark = line.match(/^ {0,3}(`{3,}|~{3,})/)?.[1];
