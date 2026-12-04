@@ -36,7 +36,7 @@ src/                    the browser page, bundled by esbuild into dist/; one fol
     outline.js          headings of a Markdown or LaTeX document; the outline of a paper made of several files
     paths.js            path comparisons, sort orders and relative dates for the file tree
     links.js            where a link or a picture address written in a document leads
-    texproject.js       \input/\include/\externaldocument of a LaTeX text, "% !TEX" lines, TeX code that colors comments
+    texproject.js       \input/\include/\externaldocument of a LaTeX text, "% !TEX" lines, the engine a text is written for, TeX code that colors comments
     texlog.js           errors in a TeX log; the changed files that made latexmk build
     synctex.js          answers of the synctex command
     notelayout.js       which comments to show as notes beside a PDF and where, how notes stack, whether a redraw is needed

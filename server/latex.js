@@ -10,7 +10,7 @@ import { spawn } from 'node:child_process';
 import { findProject } from './texroot.js';
 import { commentSyntaxes } from './texpaper.js';
 import { loadConfig } from './config.js';
-import { magicProgram, pretexFor } from '../src/text/texproject.js';
+import { magicProgram, writtenFor, pretexFor } from '../src/text/texproject.js';
 import { parseLog, changedSources } from '../src/text/texlog.js';
 import { parseView, parseEdit } from '../src/text/synctex.js';
 
@@ -61,6 +61,18 @@ export function buildFolder(home, root) {
   return path.join(home, 'build', crypto.createHash('sha256').update(root).digest('hex').slice(0, 16));
 }
 
+/**
+ * The engine a paper is typeset with: the one its main file names ("% !TEX program = ..."), else the one
+ * its files are written for (see writtenFor: the preamble may be a file of its own), else pdfLaTeX.
+ * @param {{root: string, files: Iterable<string>}} project  see findProject
+ */
+function engineOf(project) {
+  const named = magicProgram(fs.readFileSync(project.root, 'utf8'));
+  if (named) return named;
+  const needed = [...project.files].filter((file) => file.endsWith('.tex') && fs.existsSync(file)).map((file) => writtenFor(fs.readFileSync(file, 'utf8')));
+  return needed.find((engine) => engine === 'lualatex') ?? needed.find(Boolean) ?? 'pdflatex';
+}
+
 const mtimeOrNull = (file) => (fs.existsSync(file) ? fs.statSync(file).mtimeMs : null);
 const textOrEmpty = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '');
 const stemOf = (root) => path.basename(root).replace(/\.tex$/, '');
@@ -109,7 +121,7 @@ export function createLatex({ home, log, run = runProcess, tools = findTool }) {
       .filter((aux) => fs.existsSync(aux) && !read.includes(aux) && !forced.has(`${root}\n${aux}`));
     for (const aux of news) forced.add(`${root}\n${aux}`);
     const args = [
-      ...(ownSetup ? [] : [ENGINE_FLAG[magicProgram(fs.readFileSync(root, 'utf8')) ?? 'pdflatex']]),
+      ...(ownSetup ? [] : [ENGINE_FLAG[engineOf(project)]]),
       ...(news.length ? ['-g'] : []),
       '-synctex=1', '-interaction=nonstopmode', '-file-line-error', `-outdir=${folder}`,
       ...(pretex ? [`-usepretex=${pretex}`] : []),

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { includesOf, externalsOf, magicRoot, magicProgram, isRootDocument, subfileMain, pretexFor } from '../src/text/texproject.js';
+import { includesOf, externalsOf, magicRoot, magicProgram, writtenFor, isRootDocument, subfileMain, pretexFor } from '../src/text/texproject.js';
 import { TEX } from './helpers.js';
 
 test('includesOf lists the files a LaTeX text pulls in, with the extension TeX would add', () => {
@@ -54,6 +54,21 @@ test('magicRoot reads "% !TEX root" near the top of the file, and only there', (
   assert.equal(magicRoot('\\section{A}\ntext'), null);
   // Further down it is prose about the convention, not a directive.
   assert.equal(magicRoot(`${'line\n'.repeat(30)}% !TEX root = main.tex\n`), null);
+});
+
+test('writtenFor tells a preamble made for XeLaTeX or LuaLaTeX from one any engine reads', () => {
+  // A paper made by Pandoc for XeLaTeX was typeset with pdfLaTeX: "Unicode character (U+2500) not set up for use with LaTeX".
+  const pandoc = '\\usepackage{iftex}\n\\ifPDFTeX\n  \\usepackage[utf8]{inputenc}\n\\else\n  \\usepackage{unicode-math} % this also loads fontspec\n\\fi\n';
+  assert.equal(writtenFor(pandoc), 'xelatex');
+  assert.equal(writtenFor('\\usepackage[no-math]{fontspec}'), 'xelatex');
+  assert.equal(writtenFor('\\usepackage{amsmath, polyglossia}'), 'xelatex');
+  assert.equal(writtenFor('\\RequirePackage{xeCJK}'), 'xelatex');
+  assert.equal(writtenFor('\\setmainfont{TeX Gyre Pagella}'), 'xelatex');
+  assert.equal(writtenFor('\\usepackage{fontspec}\n\\usepackage{luacode}'), 'lualatex');
+  assert.equal(writtenFor('\\usepackage{fontspec}\n\\directlua{tex.print(1)}'), 'lualatex');
+  // Nothing that asks for one of them: any engine will do.
+  assert.equal(writtenFor('\\documentclass{article}\n\\usepackage[utf8]{inputenc}\n\\usepackage{amsmath,iftex}'), null);
+  assert.equal(writtenFor('% \\usepackage{fontspec}\n\\usepackage{myfontspec}\nThe fontspec package is not used.'), null);
 });
 
 test('magicProgram reads the engine a file asks for, and nothing else', () => {

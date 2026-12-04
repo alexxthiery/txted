@@ -91,7 +91,7 @@ It needs `latexmk` and `synctex` (part of TeX Live and MacTeX); without them the
 - Commented text is also shown in the comment color after the next build. The preview defines the comment macro itself, so `\cmt` needs no definition for it.
 - Zoom with the `-` / `+` buttons at the top right of the pane, by pinching, or with `Cmd`-scroll; a click on the percentage fits the page to the pane again.
 - Build files (`.aux`, `.log`, the PDF) go to `~/.txted/build/`, never next to your document.
-- The engine is pdfLaTeX. A line `% !TEX program = xelatex` (or `lualatex`) in the main file changes it, and a `latexmkrc` that sets `$pdf_mode` is respected. Shell escape is off.
+- The engine is pdfLaTeX, unless the paper is written for another one: XeLaTeX when a file of it loads fonts by name (`fontspec`, `unicode-math`, `polyglossia`, `\setmainfont`), as the papers Pandoc makes do, and LuaLaTeX when it runs Lua (`luacode`, `\directlua`). A line `% !TEX program = pdflatex` (or `xelatex`, `lualatex`) in the main file decides instead, and a `latexmkrc` that sets `$pdf_mode` is respected. Shell escape is off.
 
 ## Sidebar: files and outline
 
@@ -197,6 +197,7 @@ The details are in [docs/comment-format.md](comment-format.md#which-syntax-a-fil
 | LaTeX preview: "latexmk was not found" | Install TeX Live or MacTeX. txted looks in your `PATH`, then in `/Library/TeX/texbin`, `/usr/local/bin`, `/opt/homebrew/bin` |
 | LaTeX preview: "cannot tell which file is the main document" | Add a first line to the file: `% !TEX root = <path of the main file>` |
 | LaTeX preview: "... did not build: references into it may show as ??" | The document reads labels of another one that has errors. Open that one, fix what its preview lists, save |
+| LaTeX preview: "Unicode character ... not set up for use with LaTeX" | The paper has characters pdfLaTeX cannot print. If it was made for XeLaTeX or LuaLaTeX, add a first line to the main file: `% !TEX program = xelatex` |
 | LaTeX preview looks stuck on old errors | Delete the document's folder under `~/.txted/build/`; the next save builds from scratch |
 
 The log is `~/.txted/server.log`, one JSON object per line; it records events and paths, never file contents.

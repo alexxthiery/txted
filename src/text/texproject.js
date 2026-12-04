@@ -1,6 +1,6 @@
 // The structure of a LaTeX project, read from source text: which files a
 // document pulls in, which file it names as its main one, which engine it asks
-// for, and the TeX code that makes comments visible in the PDF. Pure text.
+// for or is written for, and the TeX code that makes comments visible in the PDF. Pure text.
 
 const MAGIC_LINES = 20; // "% !TEX ..." directives count only this close to the top
 const ENGINES = ['pdflatex', 'xelatex', 'lualatex'];
@@ -63,6 +63,25 @@ export const magicRoot = (text) => magic(text, 'root');
 export function magicProgram(text) {
   const program = magic(text, '(?:TS-)?program');
   return ENGINES.includes(program) ? program : null;
+}
+
+// Packages that only XeLaTeX and LuaLaTeX can load, or that are loaded for them; the second list is LuaLaTeX's alone.
+const UNICODE_PACKAGES = new Set(['fontspec', 'unicode-math', 'polyglossia', 'xeCJK', 'mathspec', 'xltxtra']);
+const LUA_PACKAGES = new Set(['luacode', 'luatexja', 'luatexja-fontspec', 'lualatex-math', 'luamplib', 'luatextra']);
+
+/**
+ * The engine a LaTeX text is written for, when what it loads says so: "lualatex" when it runs Lua,
+ * "xelatex" when it loads fonts by name (fontspec, unicode-math, \setmainfont), null when any engine reads it.
+ * A paper made by Pandoc is of the second kind even where it also has a branch for pdfLaTeX:
+ * it was built with the other engine, and its text may hold characters pdfLaTeX has no glyph for.
+ * @returns {'xelatex'|'lualatex'|null}
+ */
+export function writtenFor(text) {
+  const source = withoutComments(text);
+  const packages = [...source.matchAll(/\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\])?\s*\{([^{}]*)\}/g)].flatMap((match) => match[1].split(',').map((name) => name.trim()));
+  if (packages.some((name) => LUA_PACKAGES.has(name)) || /\\directlua(?![A-Za-z])/.test(source)) return 'lualatex';
+  if (packages.some((name) => UNICODE_PACKAGES.has(name)) || /\\set(?:main|sans|mono|math)font(?![A-Za-z])/.test(source)) return 'xelatex';
+  return null;
 }
 
 /** Whether this text is a main document (has a \documentclass that is not commented out). */
