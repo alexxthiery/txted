@@ -98,7 +98,7 @@ brew install node
 # 2. txted
 git clone https://github.com/alexxthiery/txted.git
 cd txted
-npm ci       # installs the exact package versions of package-lock.json, then builds the page into dist/
+npm ci       # installs the exact package versions of package-lock.json, builds the page into dist/ and, on a Mac, Txted.app
 npm link     # puts the "txted" command on your PATH
 
 # 3. the sample paper shown above
@@ -108,6 +108,7 @@ txted docs/sample/paper/sections/introduction.tex   # needs TeX; press Split to 
 
 Then open a file of your own: `txted paper.tex`.
 `Cmd-S` saves; Split shows the preview beside the source.
+On a Mac, files also open from Finder: right-click > Open With > Txted.
 
 | Needed | Notes |
 |---|---|
@@ -119,7 +120,7 @@ Then open a file of your own: `txted paper.tex`.
 - `npm ci` refuses to install on a Node older than 22.13, instead of failing later.
 - If `npm link` answers "permission denied" (Node from the nodejs.org installer), run `sudo npm link`.
 - Without `npm link`, run `node bin/txted.js <file>` from the folder.
-- Nothing is installed outside the project folder except the `txted` command; your settings, drafts and history go to `~/.txted/`.
+- Nothing is installed outside the project folder except the `txted` command and, on a Mac, `~/Applications/Txted.app`; your settings, drafts and history go to `~/.txted/`.
 
 Everything else is in the [manual](docs/manual.md): every key, both previews in detail, settings, drafts and history, troubleshooting, opening files from Finder, updating and uninstalling.
 

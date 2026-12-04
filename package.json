@@ -24,7 +24,7 @@
     "build:page": "esbuild src/main.js --bundle --format=esm --sourcemap --outfile=dist/app.js --loader:.woff2=dataurl --loader:.woff=empty --loader:.ttf=empty",
     "build:pdf-worker": "esbuild node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs --bundle --format=esm --outfile=dist/pdf.worker.js --log-level=warning",
     "dev": "npm run build:pdf-worker && npm run build:page -- --watch",
-    "prepare": "npm run build",
+    "prepare": "npm run build && sh macos/on-install.sh",
     "test": "node --test \"test/*.test.js\"",
     "check": "npm run build && npm test"
   },

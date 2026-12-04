@@ -13,6 +13,7 @@ Keep it current: correct an entry that is no longer true instead of adding a con
 
 ## Not verified
 
+- `sudo npm link` (Node from the nodejs.org installer) with the app step in `prepare`. npm runs scripts as the owner of the folder, so the app should be built for that user; not tried.
 - Opening a file from Finder through `Txted.app` end to end.
   The app builds, is signed, declares its file types and starts `txted` with the right path; macOS then waits for the user to allow access to the Dropbox folder, which an agent session cannot answer.
 - The macOS save panel taking keyboard focus by itself. It opens above other windows in 0.4 s; whether typing works without a click first is unknown.
@@ -43,6 +44,7 @@ Keep it current: correct an entry that is no longer true instead of adding a con
 | Comments in the PDF | notes drawn by txted beside the pages, placed by a line lookup (`synctex`), not typeset by TeX | owner: comments must show in the PDF without a slow compile, and be clickable to amend or remove. A note is on screen about 25 ms after a comment is added; TeX margin notes would need a build, move the layout and break in floats |
 | Links in the PDF | areas over the page picture, made from the PDF's link annotations; a link click follows the link, any other click goes to the source; Back button after a jump | owner: a click on the table of contents did nothing |
 | Packages | all are `devDependencies`, bundled into `dist/` by the `prepare` script; `files` lists what an installed copy holds; `.npmrc` makes npm refuse an old Node | to run, txted needs Node only, and one command (`npm ci`) gives a working program from a clean clone |
+| `Txted.app` on install (2026-12-04) | `npm ci` builds it on macOS: `prepare` runs `macos/on-install.sh`, which calls `make-app.sh` in a git clone only; a failed build fails the install | owner: Finder's Open With should need no step of its own. Rebuilding at every install keeps the paths to Node and the folder current. A worktree (changes) or a plain copy (release checks) would point the owner's app at a folder that is soon removed |
 | `dist/` | not tracked | a 1 MB bundle would change with every commit; the CLI reports a missing or stale bundle |
 | Raw toggle key | `Mod-Shift-e` | `Mod-Shift-r` is the browser's hard reload |
 | History of a replaced file | the server snapshots what the file holds before every write | must not depend on the page reading the file first |
@@ -157,6 +159,7 @@ Keep it current: correct an entry that is no longer true instead of adding a con
 ### Installing and packaging
 
 - `npm install -g <git url>` does not work (npm 11.11): npm runs the inner install with the global flag, the build tool is not installed, and `prepare` fails with `esbuild: command not found`. Do not advertise it. What works, both checked: clone, `npm ci`, `npm link`; or `npm pack`, then `npm install -g txted-<version>.tgz`, which installs one package and downloads nothing.
+- `npm link` runs `prepare` as well, so the README install builds `dist/` and `Txted.app` twice; harmless, a few seconds. `npm pack` runs it too: in a clone, it points the app at the clone, not at the copy that `npm install -g` of the tarball installs.
 - In an installed copy the file dates come from unpacking, so `src/` can look newer than `dist/`. The "run npm run build" warning is therefore given only where `node_modules/` exists.
 - Checking a release by hand: copy what git would publish (`git ls-files -co --exclude-standard`) to a temp folder, then `npm ci && npm test` there, on macOS and in `docker run --user node node:22-slim`. As root, permission tests would not mean anything.
 - `pdfjs-dist` declares Node `>=22.13`, and `engine-strict` applies to dependencies too: hence `engines.node` here. It also brings an optional native package (`@napi-rs/canvas`, about 28 MB) that the build never uses.

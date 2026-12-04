@@ -96,5 +96,5 @@ Safety rules: the page holds a cookie that lets it write files, so nothing from 
 - The server authorises a browser with a cookie named after its port, set by `/open?token=...`. Tests must send that cookie; see `test/server.test.js`.
 - CodeMirror merges adjacent edits made within 500 ms into one undo step unless told otherwise; see the undo test in `test/edits.test.js`.
 - `checks/browser/` pins Playwright 1.53.0 on purpose: that release carries WebKit 18.5, the engine of Safari 18. A newer Playwright checks a newer Safari.
-- `Txted.app` contains absolute paths to Node and to this folder; rebuild it with `macos/make-app.sh` when either moves.
+- `Txted.app` contains absolute paths to Node and to this folder. On macOS, `npm ci` in a git clone rebuilds it (`macos/on-install.sh`, from the `prepare` script); in a worktree or a copy without git it does not, so a working copy for a change never takes over the owner's app. `macos/make-app.sh` builds it by hand.
 - In a folder synced by Dropbox or iCloud, keep `node_modules/` out of the sync. For Dropbox on macOS: `xattr -w 'com.apple.fileprovider.ignore#P' 1 node_modules`, again after each reinstall, and the same for `checks/browser/node_modules`.

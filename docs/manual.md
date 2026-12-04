@@ -188,14 +188,16 @@ Set `TXTED_HOME` to use a different state folder, for experiments or tests.
 
 ## Open files from Finder (macOS)
 
-Right-click a file > Open With > Txted, once the app is built:
+Right-click a file > Open With > Txted.
+`npm ci` builds the app, `~/Applications/Txted.app`, and builds it again at every run, so the app follows a moved project folder or a new Node.
+In a git worktree or a copy without git, `npm ci` leaves the app as it is and says so: such a folder is usually temporary.
+To build the app by hand, without reinstalling:
 
 ```bash
 macos/make-app.sh  # builds ~/Applications/Txted.app
 ```
 
 The first time a file is opened this way, macOS may ask whether Txted may access the folder (for example Dropbox); allow it.
-Rebuild the app after moving the project folder or changing the Node installation.
 
 ## Update
 
@@ -214,7 +216,7 @@ txted --stop                # stop the background server
 npm uninstall -g txted      # remove the command
 ```
 
-Then delete the project folder and, if you built it, `~/Applications/Txted.app`.
+Then delete the project folder and, on a Mac, `~/Applications/Txted.app`.
 `~/.txted/` holds your settings, your drafts and the history of your documents; delete it only if you want none of them.
 
 ## Development

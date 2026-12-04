@@ -73,6 +73,7 @@ test/*.test.js          unit tests, named after the module they cover (node --te
 test/helpers.js         temp dirs, editor state from marked text, stand-in view
 checks/browser/         checks of the page in real browser engines (Playwright, installed separately); see its README
 macos/make-app.sh       builds Txted.app for Finder "Open With"
+macos/on-install.sh     run by `npm ci` (the prepare script): make-app.sh on macOS, in a git clone only
 docs/                   manual.md (user reference), comment-format.md (grammar), dev/ (this file, notes), plans/
 docs/sample/            a short made-up paper in Markdown and LaTeX, with comments: to try txted, and what the pictures show
 docs/images/            the pictures of the README, written by checks/browser/screenshots.mjs

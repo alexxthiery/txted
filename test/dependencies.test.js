@@ -67,7 +67,7 @@ test('an installed copy contains every file the program loads', () => {
   const missing = loadedBy('bin/txted.js').filter((file) => !shipped.includes(file.split('/')[0]));
   assert.deepEqual(missing, []);
   for (const folder of ['public', 'dist', 'macos']) assert.ok(shipped.includes(folder), `"files" must list ${folder}`);
-  assert.equal(pkg.scripts.prepare, 'npm run build', 'dist/ is not in git: installing must build it');
+  assert.equal(pkg.scripts.prepare, 'npm run build && sh macos/on-install.sh', 'dist/ is not in git: installing must build it, and on macOS Txted.app');
 });
 
 test('the README names the same packages and the same Node version', () => {
