@@ -126,7 +126,7 @@ The full format, with its rules and limits, is in [docs/comment-format.md](comme
 Two ways to hand comments to an agent:
 
 1. Point the agent at the file and at `docs/comment-format.md`.
-2. Give it structured output, independent of the syntax in use:
+2. Give it structured output, whatever syntax the file uses:
 
    ```bash
    txted comments paper.tex
@@ -163,7 +163,17 @@ The Settings panel covers the delimiters, the comment color, and how many charac
 **Reset to defaults** fills the form with the original settings; nothing changes until you press Save settings.
 Everything is stored in `~/.txted/config.json`, which you can also edit by hand; shortcuts are set there under `keys`.
 An invalid config is never ignored: txted refuses to start and names the setting to fix.
-Changing delimiters does not convert comments already written in your files.
+
+The delimiters are those of files that have no comments yet.
+A file that has comments keeps the way they are written, so changing the delimiters never turns existing comments into plain text, and a file from someone with other delimiters reads the same on your machine:
+
+- A file whose comments are not in the default syntax says so in one line near its top, for example `% txted comments (matched braces): \note{TEXT}{COMMENT}`. txted adds the line with the first such comment and removes it with the last. Neither Markdown nor TeX prints it.
+- New comments are written in the syntax of the file, whatever your setting.
+- The top of the Settings panel says how the open file writes its comments and why. When that is not your setting, **Rewrite them as ...** rewrites every comment of the file in your syntax, in one step that undo takes back.
+- In a LaTeX paper each file is read with its own syntax, in the Comments panel, in the notes beside the PDF, and in the comment color of the PDF.
+- A LaTeX paper keeps one syntax: a file of it that has no comments yet gets its first one as the other files of the paper are written, not with your delimiters. The preamble of a paper defines one comment macro, so a second one would stop the paper from compiling for its authors. The syntax of a paper is that of its first file, in reading order, that has comments.
+
+The details are in [docs/comment-format.md](comment-format.md#which-syntax-a-file-uses).
 
 ## Troubleshooting
 
@@ -176,6 +186,7 @@ Changing delimiters does not convert comments already written in your files.
 | A comment is not highlighted | `txted comments <file>` shows what the parser finds; compare with `docs/comment-format.md` |
 | Error "browser bundle missing" | `npm ci` in the project folder |
 | Config error at start | Fix the named setting in `~/.txted/config.json`, or move the file away to return to defaults |
+| Banner "Line N says how comments are written in this file, but cannot be read" | The line that starts with `txted comments` was changed by hand. Correct it (the form is in `docs/comment-format.md`) or delete it; until then no comment is written to the file |
 | LaTeX preview: "latexmk was not found" | Install TeX Live or MacTeX. txted looks in your `PATH`, then in `/Library/TeX/texbin`, `/usr/local/bin`, `/opt/homebrew/bin` |
 | LaTeX preview: "cannot tell which file is the main document" | Add a first line to the file: `% !TEX root = <path of the main file>` |
 | LaTeX preview: "... did not build: references into it may show as ??" | The document reads labels of another one that has errors. Open that one, fix what its preview lists, save |
@@ -247,4 +258,6 @@ On GitHub, every push installs from a clean checkout, builds and runs the unit t
 - The Markdown preview has no footnotes, and a comment whose text spans several paragraphs is highlighted only in part.
 - The LaTeX preview follows saves, not typing. Its jumps and its notes are exact to the line, not to the word; after heavy unsaved rewriting a note can sit a line or two off until you save. Text in the PDF cannot be selected or searched. A change of the comment color shows in the PDF after the next change to the document.
 - Comments cannot be nested or overlap.
+- Comments are rewritten in another syntax one file at a time, from the Settings panel; there is no rewrite of a whole folder or paper. To move a paper to another macro, rewrite each of its files and define the new macro in the preamble.
+- Markdown files are not tied to each other: in a folder of files from someone with other delimiters, a file without comments gets its first one with your delimiters.
 - One file per tab: opening another file from the sidebar replaces the current one, and the undo history of the tab starts again.

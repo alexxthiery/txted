@@ -397,3 +397,14 @@ test('a real build: references into another document are resolved, also for a do
   assert.match(fs.readFileSync(path.join(buildFolder(home, path.join(dir, 'one.tex')), 'one.aux'), 'utf8'), /\\newlabel\{sec:first\}\{\{2\}/);
   assert.notEqual(again.pdf, result.pdf, 'two.tex was typeset again');
 });
+
+test('a real build: a file of the paper that writes its comments with another macro is typeset, colored like the rest', { skip: !HAS_TEX && 'needs latexmk and synctex' }, async (t) => {
+  // The section of a colleague who set \note in place of \cmt: without a definition TeX stops at the first \note.
+  const dir = project(t, {
+    'main.tex': `${MAIN}Ours: \\cmt{a}{b}.\n\\input{theirs}\n\\end{document}\n`,
+    'theirs.tex': '% txted comments (matched braces): \\note{TEXT}{COMMENT}\nTheirs: \\note{c}{d}.\n',
+  });
+  const home = tempDir(t);
+  const result = await createLatex({ home, log }).build(path.join(dir, 'main.tex'));
+  assert.deepEqual([result.ok, result.errors, result.problem], [true, [], undefined], JSON.stringify(result));
+});

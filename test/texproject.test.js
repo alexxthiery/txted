@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { includesOf, externalsOf, magicRoot, magicProgram, isRootDocument, pretexFor } from '../src/text/texproject.js';
+import { includesOf, externalsOf, magicRoot, magicProgram, isRootDocument, subfileMain, pretexFor } from '../src/text/texproject.js';
 import { TEX } from './helpers.js';
 
 test('includesOf lists the files a LaTeX text pulls in, with the extension TeX would add', () => {
@@ -82,4 +82,12 @@ test('pretexFor adds nothing when the comment syntax is not a two-argument macro
   assert.equal(pretexFor({ open: '<<', mid: '|', close: '>>', balanced: true }, '#d9a400'), '');
   assert.equal(pretexFor({ open: '\\note{', mid: '}[', close: ']', balanced: true }, '#d9a400'), '');
   assert.match(pretexFor({ open: '\\todo{', mid: '}{', close: '}', balanced: true }, '#3B82F6'), /\\renewcommand\{\\todo\}\[2\].*\{0\.231,0\.510,0\.965\}/);
+});
+
+test('subfileMain names the main file a subfile takes its preamble from', () => {
+  // The comment macro of a subfile is the one that main file defines.
+  assert.equal(subfileMain('% a part\n\\documentclass[../main.tex]{subfiles}\n\\begin{document}'), '../main.tex');
+  assert.equal(subfileMain('\\documentclass [ main ] {subfiles}'), 'main.tex');
+  assert.equal(subfileMain('\\documentclass[11pt]{article}'), null);
+  assert.equal(subfileMain('% \\documentclass[main]{subfiles}\n\\documentclass{article}'), null, 'a commented line names nothing');
 });

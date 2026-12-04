@@ -2,13 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { projectComments, projectStructure } from '../server/texpaper.js';
+import { projectComments, projectStructure, commentSyntaxes, paperSyntax } from '../server/texpaper.js';
 import { saveDraft } from '../server/drafts.js';
 import { saveConfig, defaultConfig } from '../server/config.js';
 import { InvalidInput } from '../server/errors.js';
 import { tempDir } from './helpers.js';
 
 const MAIN = '\\documentclass{article}\n\\begin{document}\n';
+const NOTE_LINE = '% txted comments (matched braces): \\note{TEXT}{COMMENT}';
 
 function paper(t, files) {
   const dir = fs.realpathSync(tempDir(t));
@@ -51,13 +52,25 @@ test('a file with unsaved work is listed as the editor will show it, not as it i
   assert.deepEqual(listed.comments, [{ line: 2, text: 'text', comment: 'edited, unsaved' }, { line: 2, text: 'more', comment: 'added' }]);
 });
 
-test('comments are found with the delimiters of the settings', (t) => {
-  const dir = paper(t, { 'main.tex': `${MAIN}A \\todo{word}{fix} and a \\cmt{b}{c}.\n\\end{document}\n` });
+test('each file of the paper is read with its own syntax: its line, the default, then the settings', (t) => {
+  // A paper written by several people, each file where its author left it.
+  const dir = paper(t, {
+    'main.tex': `${MAIN}A \\todo{word}{fix}.\n\\input{theirs}\\input{standard}\\input{broken}\n\\end{document}\n`,
+    'theirs.tex': '% txted comments (matched braces): \\note{TEXT}{COMMENT}\nA \\note{claim}{cite} and \\todo{not}{one}.\n',
+    'standard.tex': 'A \\cmt{b}{c} and \\todo{not}{one}.\n',
+    'broken.tex': '% txted comments: \\note{TEXT}\nA \\todo{d}{e}.\n',
+  });
   const home = tempDir(t);
   const config = defaultConfig();
   config.syntax.tex = { ...config.syntax.tex, open: '\\todo{' };
   saveConfig(home, config);
-  assert.deepEqual(projectComments(home, path.join(dir, 'main.tex')).files[0].comments, [{ line: 3, text: 'word', comment: 'fix' }]);
+  const [main, theirs, standard, broken] = projectComments(home, path.join(dir, 'main.tex')).files;
+  assert.deepEqual(main.comments, [{ line: 3, text: 'word', comment: 'fix' }]);
+  assert.deepEqual(theirs.comments, [{ line: 2, text: 'claim', comment: 'cite' }]);
+  assert.deepEqual(standard.comments, [{ line: 1, text: 'b', comment: 'c' }]);
+  assert.match(broken.problem, /Line 1 .*TEXT and COMMENT/);
+  assert.deepEqual(commentSyntaxes([main, theirs, standard, broken].map((file) => file.path), config.syntax.tex).map((syntax) => syntax.open),
+    ['\\todo{', '\\note{', '\\cmt{'], 'what the build must color: the setting first, then what the files use');
 });
 
 test('a file with no main document in reach is refused, so that the page lists that file alone', (t) => {
@@ -97,4 +110,51 @@ test('the structure of a file with unsaved work is that of its draft', (t) => {
   saveDraft(home, path.join(dir, 'part.tex'), { content: 'A line.\n\\section{New title}\n', baseMtimeMs: 1 });
   const part = projectStructure(home, path.join(dir, 'main.tex')).files[1];
   assert.deepEqual(part.headings.map((h) => [h.title, h.line]), [['New title', 1]]);
+});
+
+test('a paper has one syntax, that of its first file with comments, and a file without comments follows it', (t) => {
+  // The preamble of a paper defines one comment macro: a file given another one breaks the paper for its authors.
+  const dir = paper(t, {
+    'main.tex': `${MAIN}\\input{sections/a}\\input{sections/b}\\input{sections/hand}\n\\end{document}\n`,
+    'sections/a.tex': `${NOTE_LINE}\nA \\note{claim}{cite}.\n`,
+    'sections/b.tex': '\\section{B}\nNothing yet.\n',
+    'sections/hand.tex': 'Typed by hand: \\note{word}{no line above}.\n',
+    'loose/alone.tex': 'In no paper.\n',
+  });
+  const home = tempDir(t);
+  const setting = defaultConfig().syntax.tex;
+  for (const name of ['main.tex', 'sections/a.tex', 'sections/b.tex']) {
+    assert.equal(paperSyntax(path.join(dir, name), setting, home)?.open, '\\note{', name);
+  }
+  assert.equal(paperSyntax(path.join(dir, 'loose/alone.tex'), setting, home), null, 'a file in no paper: the setting decides');
+  // Written by hand as the paper is, without a line: listed, and colored by the build.
+  const hand = projectComments(home, path.join(dir, 'main.tex')).files[3];
+  assert.deepEqual(hand.comments, [{ line: 1, text: 'word', comment: 'no line above' }]);
+  fs.writeFileSync(path.join(dir, 'sections/a.tex'), 'No comment left.\n');
+  assert.equal(paperSyntax(path.join(dir, 'sections/b.tex'), setting, home), null, 'a paper without comments has no syntax yet');
+  assert.deepEqual(projectComments(home, path.join(dir, 'main.tex')).files[3].comments, []);
+});
+
+test('the syntax of a paper counts the unsaved work of its files, as opening them would show it', (t) => {
+  // A first comment made in one file a minute ago decides how the next file is written, saved or not.
+  const dir = paper(t, { 'main.tex': `${MAIN}\\input{a}\\input{b}\\end{document}\n`, 'a.tex': 'Text.\n', 'b.tex': 'Text.\n' });
+  const home = tempDir(t);
+  const setting = defaultConfig().syntax.tex;
+  saveDraft(home, path.join(dir, 'a.tex'), { content: '% txted comments (matched braces): \\note{TEXT}{COMMENT}\nA \\note{word}{new}.\n', baseMtimeMs: 1 });
+  assert.equal(paperSyntax(path.join(dir, 'b.tex'), setting, home)?.open, '\\note{');
+  assert.equal(paperSyntax(path.join(dir, 'b.tex'), setting), null, 'on disk, which is what the command line and TeX read, there is none yet');
+});
+
+test('a subfile follows the syntax of the paper it is a part of', (t) => {
+  // A subfile has a \documentclass of its own and builds alone, but its preamble is that of the
+  // main file: taken for a paper by itself, its first comment would get a macro defined nowhere.
+  const dir = paper(t, {
+    'main.tex': '\\documentclass{article}\n\\usepackage{subfiles}\n\\begin{document}\n\\subfile{sections/a}\n\\subfile{sections/b}\n\\end{document}\n',
+    'sections/a.tex': `${NOTE_LINE}\n\\documentclass[../main.tex]{subfiles}\n\\begin{document}\nA \\note{claim}{cite}.\n\\end{document}\n`,
+    'sections/b.tex': '\\documentclass[../main]{subfiles}\n\\begin{document}\nNothing yet.\n\\end{document}\n',
+    'sections/orphan.tex': '\\documentclass[../gone.tex]{subfiles}\n\\begin{document}\nNothing.\n\\end{document}\n',
+  });
+  const setting = defaultConfig().syntax.tex;
+  assert.equal(paperSyntax(path.join(dir, 'sections/b.tex'), setting)?.open, '\\note{');
+  assert.equal(paperSyntax(path.join(dir, 'sections/orphan.tex'), setting), null, 'a main file that is not there decides nothing: TeX reports it');
 });

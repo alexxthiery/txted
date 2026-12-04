@@ -27,6 +27,9 @@ test('every invalid setting is rejected with a message naming its key', () => {
     [(c) => { c.syntax.md.extra = 1; }, /config\.syntax\.md\.extra is not a known setting/],
     // A delimiter that occurs in ordinary words would cut every comment short.
     [(c) => { c.syntax.md.mid = 'e'; }, /config\.syntax\.md is ambiguous/],
+    // A file says its syntax in a line that shows a comment on TEXT and COMMENT: these could not be said.
+    [(c) => { c.syntax.md.open = '<<TEXT '; }, /config\.syntax\.md must be on one line, without the words TEXT and COMMENT/],
+    [(c) => { c.syntax.tex.close = '}\n'; }, /config\.syntax\.tex must be on one line/],
     [(c) => { c.color = 'red'; }, /config\.color must be a hex color like #d9a400 \(got "red"\)/],
     [(c) => { c.color = '#12'; }, /config\.color must be a hex color/],
     [(c) => { delete c.color; }, /config\.color is missing/],

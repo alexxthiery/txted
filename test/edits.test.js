@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { undo } from '@codemirror/commands';
 import { setRaw } from '../src/state/decorations.js';
 import {
-  commentAtSelection, commentTarget, addComment, changeComment, removeComment, stepIntoComment, DOCUMENT_CHANGED,
+  commentAtSelection, commentTarget, addComment, changeComment, removeComment, declareSyntax, useSyntax, stepIntoComment, DOCUMENT_CHANGED,
 } from '../src/state/edits.js';
-import { editorState, fakeView, commentsOf, TEX } from './helpers.js';
+import { commentField } from '../src/state/decorations.js';
+import { editorState, fakeView, commentsOf, MD, TEX } from './helpers.js';
 
 const text = (state) => state.doc.toString();
 const rangeText = (state, target) => state.sliceDoc(target.range.from, target.range.to);
@@ -118,6 +119,93 @@ test('a comment or target taken before the document changed is refused, not appl
   assert.ok(removeComment(moved, stale).spec);
 });
 
+// A machine where the delimiters were changed in Settings.
+const ANGLE = { open: '<<', mid: ' || ', close: '>>', balanced: false };
+const NOTE = { open: '\\note{', mid: '}{', close: '}', balanced: true };
+const ANGLE_LINE = '<!-- txted comments: <<TEXT || COMMENT>> -->';
+const NOTE_LINE = '% txted comments (matched braces): \\note{TEXT}{COMMENT}';
+const add = (state, body = 'note') => state.update(addComment(state, commentTarget(state), body).spec).state;
+
+test('the first comment in another syntax than the default also writes the line that says so, once', () => {
+  // Without the line the file is unreadable on every machine but this one.
+  const view = fakeView(editorState('# Title\n\nThe ‹estimator› is biased.', ANGLE));
+  view.dispatch(addComment(view.state, commentTarget(view.state), 'cite').spec);
+  assert.equal(text(view.state), `${ANGLE_LINE}\n# Title\n\nThe <<estimator || cite>> is biased.`);
+  assert.equal(view.state.selection.main.head, text(view.state).indexOf(' is biased'), 'the cursor is after the comment, not where it was before the line was added');
+  assert.equal(view.state.field(commentField).source, 'line');
+
+  const second = view.state.update({ selection: { anchor: text(view.state).indexOf('biased') } }).state;
+  assert.equal(text(add(second, 'really?')).split(ANGLE_LINE).length, 2, 'one line, however many comments');
+  undo(view);
+  assert.equal(text(view.state), '# Title\n\nThe estimator is biased.', 'comment and line are one undo step');
+
+  const tex = add(editorState('% !TEX root = main.tex\n\\section{A}\nA ‹claim› here.', NOTE), 'cite');
+  assert.equal(text(tex), `% !TEX root = main.tex\n${NOTE_LINE}\n\\section{A}\nA \\note{claim}{cite} here.`);
+  const first = add(editorState('‹Word› first.', ANGLE));
+  assert.equal(text(first), `${ANGLE_LINE}\n<<Word || note>> first.`, 'a comment at the very top comes after the line');
+});
+
+test('a file in the default syntax never gets a line', () => {
+  assert.equal(text(add(editorState('The ‹estimator› is biased.'))), 'The {{ estimator [[note]] }} is biased.');
+  assert.equal(text(add(editorState('A ‹claim› here.', TEX))), 'A \\cmt{claim}{note} here.');
+});
+
+test('new comments are written in the syntax of the file, not in the setting of the machine', () => {
+  // Two syntaxes in one file: whichever is not read is lost.
+  const theirs = add(editorState(`${ANGLE_LINE}\nOne <<comment || here>> and a ‹second›.`, MD));
+  assert.equal(text(theirs), `${ANGLE_LINE}\nOne <<comment || here>> and a <<second || note>>.`);
+  const standard = add(editorState('One {{ comment [[here]] }} and a ‹second›.', ANGLE));
+  assert.equal(text(standard), 'One {{ comment [[here]] }} and a {{ second [[note]] }}.');
+});
+
+test('changing a comment of a file that should say its syntax and does not adds the line', () => {
+  // Written by hand, or by an agent that did not write the line.
+  const state = editorState('A ¦<<word || old>> here.', ANGLE);
+  const changed = state.update(changeComment(state, commentsOf(state)[0], 'new').spec).state;
+  assert.equal(text(changed), `${ANGLE_LINE}\nA <<word || new>> here.`);
+});
+
+test('removing the last comment of a file removes its syntax line with it', () => {
+  // A paper whose comments are all resolved holds no trace of them.
+  const view = fakeView(editorState(`${ANGLE_LINE}\n# T\n\nA <<first || one>> and a <<second || two>>.¦`, MD));
+  view.dispatch(removeComment(view.state, commentsOf(view.state)[0]).spec);
+  assert.equal(text(view.state), `${ANGLE_LINE}\n# T\n\nA first and a <<second || two>>.`);
+  view.dispatch(removeComment(view.state, commentsOf(view.state)[0]).spec);
+  assert.equal(text(view.state), '# T\n\nA first and a second.');
+  assert.equal(view.state.selection.main.head, '# T\n\nA first and a second'.length);
+  undo(view);
+  assert.equal(text(view.state), `${ANGLE_LINE}\n# T\n\nA first and a <<second || two>>.`);
+});
+
+test('while the syntax line of a file cannot be read, no comment is written', () => {
+  const state = editorState('<!-- txted comments: <<TEXT>> -->\nA ‹word› here.', MD);
+  assert.match(addComment(state, commentTarget(state), 'x').problem, /Line 1 .*TEXT and COMMENT/);
+});
+
+test('declareSyntax: before the setting changes, a file with comments that no line explains gets its line', () => {
+  const lineless = editorState('A ¦<<word || note>> here.', ANGLE);
+  const kept = lineless.update(declareSyntax(lineless).spec).state;
+  assert.equal(text(kept), `${ANGLE_LINE}\nA <<word || note>> here.`);
+  // Nothing to protect: a line is there, the syntax is the default, or there is no comment.
+  for (const state of [kept, editorState('A {{ word [[note]] }} here.', ANGLE), editorState('No comment.', ANGLE)]) {
+    assert.equal(declareSyntax(state), null);
+  }
+});
+
+test('useSyntax rewrites the comments of the file in another syntax, as one undo step', () => {
+  const view = fakeView(editorState('A {{ first [[one]] }} and a {{ second [[two]] }}.¦'));
+  view.dispatch({ changes: { from: 0, insert: 'X' }, userEvent: 'input.type' });
+  view.dispatch(useSyntax(view.state, ANGLE).spec);
+  assert.equal(text(view.state), `${ANGLE_LINE}\nXA <<first || one>> and a <<second || two>>.`);
+  assert.deepEqual(commentsOf(view.state).map((c) => [c.text, c.body]), [['first', 'one'], ['second', 'two']]);
+  assert.match(useSyntax(view.state, ANGLE).problem, /already written as <<TEXT \|\| COMMENT>>/);
+  undo(view);
+  assert.equal(text(view.state), 'XA {{ first [[one]] }} and a {{ second [[two]] }}.');
+
+  const stuck = editorState('A {{ x || y [[one]] }}.¦');
+  assert.match(useSyntax(stuck, ANGLE).problem, /line 1/);
+});
+
 test('in LaTeX the backslash of a command name is taken with the word', () => {
   // Word selection stops at the backslash. Wrapping "alpha" alone would write
   // $\\cmt{alpha}{...}$, which TeX reads as a line break followed by "cmt".
@@ -149,4 +237,14 @@ test('keys act normally away from comments, in raw mode, or with a selection', (
   const raw = editorState('a {{ text [[note]] }}¦ b').update({ effects: setRaw.of(true) }).state;
   assert.equal(stepIntoComment(raw, false), null);
   assert.equal(stepIntoComment(editorState('‹a {{ text [[note]] }}› b'), false), null);
+});
+
+test('in a paper, the first comment of a file is written as the other files of the paper write theirs', () => {
+  // With the setting of this machine instead, a colleague's paper would hold a macro
+  // its preamble does not define, and stop compiling for them.
+  const theirs = add(editorState('% !TEX root = ../main.tex\n\\section{B}\nA ‹claim› here.', TEX, 'tex', NOTE));
+  assert.equal(text(theirs), '% !TEX root = ../main.tex\n% txted comments (matched braces): \\note{TEXT}{COMMENT}\n\\section{B}\nA \\note{claim}{note} here.');
+  assert.equal(theirs.field(commentField).source, 'line', 'from now on the file says its syntax itself');
+  // A paper in the default syntax, on a machine set otherwise: the default, and no line.
+  assert.equal(text(add(editorState('A ‹claim› here.', NOTE, 'tex', TEX))), 'A \\cmt{claim}{note} here.');
 });

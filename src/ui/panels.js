@@ -4,11 +4,11 @@
 
 import { EditorView } from '@codemirror/view';
 import { commentField } from '../state/decorations.js';
-import { removeCommentFrom } from './commands.js';
+import { removeCommentFrom, rewriteComments } from './commands.js';
 import { api, ApiError } from '../logic/api.js';
 import { showBanner, clearBanner } from './banners.js';
 import { el } from './dom.js';
-import { renderSettings } from './settings.js';
+import { renderSettings, showFileSyntax } from './settings.js';
 
 const QUOTE_LENGTH = 90;
 
@@ -138,10 +138,20 @@ export function createPanels({ view, file, type, getConfig, getDefaults, setConf
     panel.replaceChildren(el('h2', { textContent: `History (${snapshots.length})` }), note, ...items);
   }
 
+  // How the open file writes its comments, for the settings panel.
+  const fileSyntax = {
+    setting: () => getConfig().syntax[type],
+    read() {
+      const { syntax, source, comments } = view.state.field(commentField);
+      return { syntax, source, comments: comments.length };
+    },
+    rewrite: (syntax) => rewriteComments(view, syntax),
+  };
+
   const renderers = {
     comments: renderComments,
     history: renderHistory,
-    settings: () => renderSettings(panel, { config: getConfig(), defaults: getDefaults(), onSaved: setConfig }),
+    settings: () => renderSettings(panel, { config: getConfig(), defaults: getDefaults(), onSaved: setConfig, file: fileSyntax }),
   };
 
   return {
@@ -153,9 +163,11 @@ export function createPanels({ view, file, type, getConfig, getDefaults, setConf
       if (open) renderers[open]();
       if (open === 'comments') loadPaper({ showCurrent: true }); // the other files of the paper follow
     },
-    /** Rebuild panel `name` if it is the visible one. */
+    /** Rebuild panel `name` if it is the visible one. Of the settings, only what they say about the file: the form may be half filled in. */
     refresh(name) {
-      if (open === name) renderers[name]();
+      if (open !== name) return;
+      if (name === 'settings') showFileSyntax(panel, fileSyntax);
+      else renderers[name]();
     },
   };
 }

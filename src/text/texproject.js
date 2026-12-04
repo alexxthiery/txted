@@ -69,6 +69,15 @@ export function magicProgram(text) {
 export const isRootDocument = (text) => /\\documentclass(?![A-Za-z])/.test(withoutComments(text));
 
 /**
+ * The main file a subfile names, as written: \documentclass[main.tex]{subfiles}. null for any other text.
+ * A subfile builds alone, with the preamble of that file.
+ */
+export function subfileMain(text) {
+  const name = /\\documentclass\s*\[([^\]]*)\]\s*\{subfiles\}/.exec(withoutComments(text))?.[1].trim();
+  return name ? withExtension(name, 'tex') : null;
+}
+
+/**
  * TeX code, run before the document, that shows commented text in the comment
  * color in the PDF. The document need not define the comment macro, and may.
  * Empty when the comment syntax is not a macro with two arguments.

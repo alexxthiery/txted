@@ -51,6 +51,7 @@ Put new logic in the lowest layer that can hold it: that is what makes it testab
 - Settings are validated in `server/config.js` and nowhere else.
 - The document is parsed in `src/state/decorations.js` (`commentField`) and nowhere else in the page.
 - A comment is written only if it parses back identically (`commentProblem` in `src/text/comments.js`). Keep that property when changing the parser.
+- A file is read and written with its own comment syntax, which `readComments` in `src/text/filesyntax.js` decides (its syntax line, else the syntax its comments are in, else that of its LaTeX paper, else the setting). Never parse a document with `config.syntax` directly: a file from a machine with other delimiters would lose its comments.
 - Every programmatic document change is its own undo step (`isolateHistory`).
 - A document is written only by an explicit save. Anything else that must survive (unsaved text, discarded text, replaced files) goes to `drafts/` or `history/` under the state folder, never into the document.
 - Runtime state lives in `~/.txted/` (override with `TXTED_HOME`), never in the project folder.
@@ -84,7 +85,7 @@ Safety rules: the page holds a cookie that lets it write files, so nothing from 
 - A test or check leaves nothing behind: no running server, no file outside its temp folder. Stop what you start before the temp folders are removed (`stopBeforeCleanup` in `test/cli.test.js`).
 - Tests state the behaviour they protect and the bug they would catch; fixtures use `editorState('text with ‹selection› or ¦cursor')` from `test/helpers.js`.
 - Safari is a first target, not an afterthought: run the browser checks in WebKit as well as Chromium (the runner does both). A JavaScript function that Chromium has may be missing there, Tab does not move to buttons by default, and a stylesheet rule that costs nothing in Chromium made every keystroke take 37 ms there.
-- A change to the comment grammar also updates `docs/comment-format.md` and the test `formatComment writes the documented syntax`.
+- A change to the comment grammar or to the syntax line also updates `docs/comment-format.md` and the test `formatComment writes the documented syntax`.
 - Tests that need TeX (`latexmk`, `synctex`) skip themselves when it is not installed, as on the GitHub runners; everything else about the LaTeX preview is tested with a stand-in process runner (`run` in `createLatex`).
 - Tests and scripts must never open the system save dialog: it appears on the user's screen and waits. Pass a stand-in (`choosePath` in `createApp`, `run` in `chooseSavePath`, `io` in `createDiskSync`), or start the server with `TXTED_NO_DIALOG=1`. That variable and `TXTED_DEBUG` are read when the server starts; they do nothing on a `txted <file>` call that reuses a running server.
 - After changing server code, the next `txted <file>` restarts a running server automatically; `--foreground` does not.

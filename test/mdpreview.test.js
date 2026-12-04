@@ -252,6 +252,16 @@ test('a link defined elsewhere is updated when its definition changes', () => {
   assert.ok(after[0].html.includes('href="http://new.example"'), after[0].html);
 });
 
+test('the syntax line of a file is not shown, and its example is not a comment', () => {
+  // Counted as a comment, it would shift every note: a click on the second would open the first.
+  const angle = { open: '<<', mid: ' || ', close: '>>', balanced: false };
+  const blocks = render('<!-- txted comments: <<TEXT || COMMENT>> -->\n# Title\n\nA <<word || note>> here.', {}, angle);
+  const html = blocks.map((block) => block.html).join('\n');
+  assert.ok(!html.includes('txted comments') && !html.includes('TEXT'), html);
+  assert.match(html, /<mark class="pv-cmt" data-cmt="0">word<\/mark><span class="pv-note" data-cmt="0">note<\/span>/);
+  assert.deepEqual(linesOf(blocks), [[1, 2], [3, 4]], 'the lines below keep their numbers');
+});
+
 test('an empty document renders to no blocks', () => {
   assert.deepEqual(render(''), []);
   assert.deepEqual(render('\n\n  \n'), []);

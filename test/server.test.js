@@ -350,6 +350,26 @@ test('a file that does not exist yet opens empty, has no modification time and n
   assert.deepEqual((await call('GET', '/api/stat', { query: { path: file } })).json, { mtimeMs: null });
   assert.deepEqual((await call('GET', '/api/history', { query: { path: file } })).json, { snapshots: [] });
   assert.equal(fs.existsSync(file), false);
+  // A LaTeX file is looked for in the papers around it: one that is not written yet is in none.
+  const tex = await call('GET', '/api/file', { query: { path: path.join(docs, 'not yet.tex') } });
+  assert.deepEqual([tex.status, tex.json.isNew, tex.json.paperSyntax], [200, true, null]);
+});
+
+test('a folder that cannot be listed does not keep a LaTeX file below it from opening', { skip: IS_ROOT && 'root lists any folder' }, async (t) => {
+  // Opening a LaTeX file looks for its paper in the folders above it. That is a help, not a condition.
+  const { call, docs, log } = await startTestServer(t);
+  const locked = path.join(docs, 'locked');
+  const file = path.join(locked, 'inner', 'part.tex');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, 'A part.\n');
+  fs.chmodSync(locked, 0o300); // may be passed through, not listed
+  try {
+    const opened = await call('GET', '/api/file', { query: { path: file } });
+    assert.deepEqual([opened.status, opened.json?.content, opened.json?.paperSyntax], [200, 'A part.\n', null]);
+    assert.match(fs.readFileSync(log.file, 'utf8'), /"event":"paper-syntax".*"code":"EACCES"/, 'and the log says what was skipped');
+  } finally {
+    fs.chmodSync(locked, 0o700);
+  }
 });
 
 test('a draft is returned when its document is opened, and is gone once the document is saved', async (t) => {
@@ -469,8 +489,17 @@ test('the comments of a whole LaTeX paper are served, and only for LaTeX files',
   assert.equal((await call('GET', '/api/latex/comments', { query: { path: path.join(docs, 'notes.md') } })).status, 400);
   assert.equal((await call('GET', '/api/latex/comments', { query: { path: main }, headers: {} })).status, 403);
 
+  // A file is opened with the syntax of its paper, in which its first comment will be written.
+  const empty = path.join(docs, 'empty.tex');
+  fs.writeFileSync(empty, 'Nothing yet.\n');
+  fs.writeFileSync(main, '\\documentclass{article}\n\\input{part}\\input{empty}\n');
+  assert.deepEqual((await call('GET', '/api/file', { query: { path: empty } })).json.paperSyntax, defaultConfig().syntax.tex);
+  fs.writeFileSync(path.join(docs, 'alone.tex'), 'In no paper.\n');
+  fs.writeFileSync(path.join(docs, 'notes.md'), 'A {{ word [[note]] }}.\n');
+  for (const name of ['alone.tex', 'notes.md']) assert.equal((await call('GET', '/api/file', { query: { path: path.join(docs, name) } })).json.paperSyntax, null, name);
+
   const structure = await call('GET', '/api/latex/outline', { query: { path: part } });
-  assert.deepEqual(structure.json.files.map((file) => [file.name, file.includes]), [['main.tex', [{ path: part, line: 1 }]], ['part.tex', []]]);
+  assert.deepEqual(structure.json.files.map((file) => [file.name, file.includes]), [['main.tex', [{ path: part, line: 1 }, { path: empty, line: 1 }]], ['part.tex', []], ['empty.tex', []]]);
   assert.equal((await call('GET', '/api/latex/outline', { query: { path: main }, headers: {} })).status, 403);
 });
 

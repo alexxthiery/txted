@@ -16,7 +16,7 @@ server/                 the local server; Node built-ins only
   routes.js             what each API route does
   picker.js             system "Save as" dialog (macOS)
   texroot.js            which file is the main LaTeX document of a file; what that document includes, and which documents it reads labels from
-  texpaper.js           a LaTeX paper as a whole: comments and structure of every file, drafts included (Comments and Outline panels)
+  texpaper.js           a LaTeX paper as a whole: comments and structure of every file, drafts included (Comments and Outline panels); the comment syntax of the paper
   latex.js              LaTeX builds (latexmk) into <home>/build/, their errors, source <-> PDF lookups (synctex)
   errors.js             InvalidInput (400) and ConflictError (409)
   log.js                JSON-lines logger
@@ -24,6 +24,7 @@ src/                    the browser page, bundled by esbuild into dist/; one fol
   main.js               page entry: builds editor, toolbar, panels and wires them
   text/                 plain text in, plain data out; no editor, no page (the server and the CLI import these)
     comments.js         parse, list, format, validate comments (shared with the CLI)
+    filesyntax.js       which comment syntax a file uses: its syntax line, the default, that of its paper, or the setting; adding, removing, rewriting
     filetypes.js        file extension -> file type (shared with the CLI)
     textdiff.js         smallest replacement between two texts; line numbers across it
     locate.js           rendered block <-> source line, which blocks to redraw, placeholder height
@@ -123,7 +124,7 @@ Put new logic in the lowest layer that can hold it: that is what makes it testab
 | `GET /open?path&token` | exchange token for cookie, redirect to the editor |
 | `GET /api/health` | liveness and pid (no cookie needed) |
 | every route | refused when the browser marks the request as coming from another page (`Origin`, `Sec-Fetch-Site`) or the `Host` is foreign |
-| `GET /api/file?path` | document text, line ending, mtime, and its draft if any; snapshots the disk state |
+| `GET /api/file?path` | document text, line ending, mtime, its draft if any, and the comment syntax of its LaTeX paper if it is in one; snapshots the disk state |
 | `PUT /api/file?path` | save; 409 if the file changed on disk; removes the draft; bodies must be `application/json` |
 | `GET /api/stat?path` | mtime only |
 | `POST /api/choose-save-path` | open the system save dialog, return the chosen path |

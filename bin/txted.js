@@ -11,7 +11,9 @@ import { createLogger } from '../server/log.js';
 import { ROOT, VERSION } from '../server/server.js';
 import { startServer, readServerFile, recordStopped } from '../server/start.js';
 import { readDocument } from '../server/files.js';
-import { listComments } from '../src/text/comments.js';
+import { paperSyntax } from '../server/texpaper.js';
+import { commentList } from '../src/text/comments.js';
+import { readComments } from '../src/text/filesyntax.js';
 import { fileType } from '../src/text/filetypes.js';
 
 const USAGE = `txted ${VERSION} - Markdown/LaTeX editor with inline comments
@@ -174,8 +176,11 @@ function printComments(file) {
   const doc = readDocument(filePath);
   if (doc.isNew) throw new Error(`no such file: ${filePath}`);
   const type = fileType(filePath);
-  const comments = listComments(doc.content, loadConfig(home).syntax[type]);
-  console.log(JSON.stringify({ file: filePath, type, comments }, null, 2));
+  // Read with the syntax of the file itself, as the editor does; the files are taken as they are on disk.
+  const setting = loadConfig(home).syntax[type];
+  const read = readComments(doc.content, type, setting, type === 'tex' ? paperSyntax(filePath, setting) : null);
+  if (read.problem) throw new Error(`${filePath}: ${read.problem}`);
+  console.log(JSON.stringify({ file: filePath, type, comments: commentList(doc.content, read.comments) }, null, 2));
 }
 
 async function main(args) {

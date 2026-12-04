@@ -50,16 +50,32 @@ test('txted comments prints the comments of a file as JSON, with lines', async (
   });
 });
 
-test('txted comments uses the delimiters of the config', async (t) => {
+test('txted comments reads each file with its own syntax: its line, the default, then the config', async (t) => {
+  // An agent must get the comments of a file whoever wrote it, on whatever machine.
   const home = tempDir(t);
-  const file = path.join(tempDir(t), 'notes.md');
-  fs.writeFileSync(file, 'a <<custom||syntax>> and {{ default [[syntax]] }}\n');
+  const dir = tempDir(t);
   fs.writeFileSync(configFile(home), JSON.stringify({ syntax: {
     md: { open: '<<', mid: '||', close: '>>', balanced: false },
     tex: { open: '\\cmt{', mid: '}{', close: '}', balanced: true },
   } }));
-  const result = await txted(home, 'comments', file);
-  assert.deepEqual(JSON.parse(result.stdout).comments, [{ line: 1, text: 'custom', comment: 'syntax' }]);
+  const listed = async (name, text) => {
+    fs.writeFileSync(path.join(dir, name), text);
+    const result = await txted(home, 'comments', path.join(dir, name));
+    return result.code === 0 ? JSON.parse(result.stdout).comments : result;
+  };
+  assert.deepEqual(await listed('config.md', 'a <<custom||syntax>> here\n'), [{ line: 1, text: 'custom', comment: 'syntax' }]);
+  assert.deepEqual(await listed('default.md', 'a <<custom||syntax>> and {{ default [[syntax]] }}\n'), [{ line: 1, text: 'default', comment: 'syntax' }]);
+  assert.deepEqual(await listed('line.md', '<!-- txted comments: ((TEXT::COMMENT)) -->\n\na ((third::syntax)) and <<custom||syntax>>\n'),
+    [{ line: 3, text: 'third', comment: 'syntax' }]);
+  assert.deepEqual(await listed('line.tex', '% txted comments (matched braces): \\note{TEXT}{COMMENT}\nA \\note{claim}{cite}.\n'), [{ line: 2, text: 'claim', comment: 'cite' }]);
+
+  // A file of a paper, typed by hand as the other files of the paper are written.
+  fs.writeFileSync(path.join(dir, 'main.tex'), '\\documentclass{article}\n\\input{line}\\input{hand}\n');
+  assert.deepEqual(await listed('hand.tex', 'A \\note{word}{no line above}.\n'), [{ line: 1, text: 'word', comment: 'no line above' }]);
+
+  const broken = await listed('broken.md', '# T\n<!-- txted comments: ((TEXT)) -->\n');
+  assert.equal(broken.code, 1);
+  assert.match(broken.stderr, /broken\.md: Line 2 .*TEXT and COMMENT/);
 });
 
 test('mistakes on the command line exit non-zero with a message that says what to do', async (t) => {

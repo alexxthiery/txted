@@ -8,6 +8,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { findProject } from './texroot.js';
+import { commentSyntaxes } from './texpaper.js';
 import { loadConfig } from './config.js';
 import { magicProgram, pretexFor } from '../src/text/texproject.js';
 import { parseLog, changedSources } from '../src/text/texlog.js';
@@ -98,7 +99,8 @@ export function createLatex({ home, log, run = runProcess, tools = findTool }) {
       return fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('$pdf_mode');
     });
     const config = loadConfig(home);
-    const pretex = pretexFor(config.syntax.tex, config.color);
+    // Each file of the paper may write its comments in its own syntax.
+    const pretex = commentSyntaxes(project.files, config.syntax.tex).map((syntax) => pretexFor(syntax, config.color)).join('');
     // The labels of other documents (\externaldocument) are in their build folders: TeX is told to look there.
     const others = project.externals.map((file) => buildFolder(home, file));
     // latexmk does not notice that an .aux file it once missed can now be found, and answers "nothing to do".

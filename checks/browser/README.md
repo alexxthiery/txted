@@ -48,6 +48,7 @@ docker run --rm --ipc=host -v /tmp/txted-linux:/app -w /app mcr.microsoft.com/pl
 |---|---|
 | `open-save-reload` | opening, typing, saving, following a change of the file on disk |
 | `comment-box`, `right-click` | adding, editing and removing comments with keys, buttons and the mouse |
+| `file-syntax` | a file keeps the way its comments are written: someone else's delimiters, changing the delimiters here, rewriting a file, a syntax line that cannot be read |
 | `find`, `editor-keys` | the Find button and bar; the editor keys that have no button |
 | `layout`, `line-width`, `themes-and-panels` | Source / Split / Preview and the divider; settings; themes with readable contrast; resizable panels |
 | `sidebar` | file tree, drafts kept when switching files, outline |
@@ -55,6 +56,7 @@ docker run --rm --ipc=host -v /tmp/txted-linux:/app -w /app mcr.microsoft.com/pl
 | `markdown-preview`, `long-document`, `links` | rendering, math, comments, jumps; a 1 MB document; links and pictures |
 | `latex-preview`, `pdf-links`, `build-reason`, `pdf-notes` | the built PDF, its links, why it was rebuilt, comments as notes beside it (need TeX) |
 | `paper-comments`, `paper-outline` | the panels of a LaTeX paper made of several files |
+| `paper-syntax` | a paper keeps one way of writing comments: the first comment of a file follows the paper, not the delimiters of this machine; the authors' own build still passes (that part needs TeX) |
 
 `screenshots.mjs` is not a check either: it takes the pictures of the main `README.md` from the sample paper in `docs/sample/` and writes them to `docs/images/`.
 Run it when the look of txted changes, look at the pictures, and commit them; two runs on the same machine give the same files.

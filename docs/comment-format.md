@@ -2,7 +2,7 @@
 
 How txted writes comments into Markdown and LaTeX files.
 This page is the reference for people and for AI agents that read or write these comments.
-The parser is `src/comments.js`.
+The parser is `src/text/comments.js`; which syntax a file uses is decided in `src/text/filesyntax.js`.
 
 ## Shape of a comment
 
@@ -14,7 +14,8 @@ open TEXT mid COMMENT close
 
 `TEXT` is the part of the document being commented on; it stays in place, unchanged.
 `COMMENT` is the remark, as free text.
-`open`, `mid` and `close` are delimiters set per file type in `~/.txted/config.json` (`syntax.md`, `syntax.tex`).
+`open`, `mid` and `close` are the delimiters.
+Almost every file uses the default ones below; a file that uses others says so itself (see "Which syntax a file uses").
 
 Default delimiters:
 
@@ -38,6 +39,57 @@ The estimator is \cmt{asymptotically unbiased}{needs a proof or a citation} unde
 ```
 
 Without the comment, both lines read "The estimator is asymptotically unbiased under ...".
+
+## Which syntax a file uses
+
+The delimiters can be changed per machine, in the Settings panel (`syntax.md` and `syntax.tex` in `~/.txted/config.json`).
+A file must still read the same on every machine, so a file whose comments are not in the default syntax carries one line that shows a comment on the words `TEXT` and `COMMENT`:
+
+```markdown
+<!-- txted comments: <<TEXT || COMMENT>> -->
+```
+
+```latex
+% txted comments (matched braces): \note{TEXT}{COMMENT}
+```
+
+`(matched braces)` is there when braces are matched in pairs, as in a LaTeX macro (`balanced: true` in the config).
+The line is a comment of the language, so neither Markdown nor TeX prints it.
+
+A file is read with, in this order:
+
+1. the syntax of its line, if it has one;
+2. the default syntax, if the file has comments in it;
+3. the setting of the machine, if the file has comments in it;
+4. for a file of a LaTeX paper, the syntax of the paper: that of the first file of the paper, in the order the paper reads, that has comments;
+5. the setting of the machine.
+
+So a file that has comments keeps the way they are written, whatever the setting is or becomes.
+The last two only decide how the first comment of a file is written.
+In a LaTeX paper that is the way the other files of the paper are written, because the preamble of a paper defines one comment macro: a first comment written with another macro would stop the paper from compiling for its authors.
+The files of a paper are the main document and what it pulls in with `\input`, `\include` and `\subfile`, directly or through other files.
+A subfile (`\documentclass[main.tex]{subfiles}`) belongs to the paper of the main file it names.
+Markdown files have no such tie: each one is on its own.
+
+txted keeps the line itself:
+
+- it adds the line with the first comment written in another syntax than the default, at the top of the file: after the front matter of a Markdown file, after the leading `%` lines of a LaTeX file;
+- it removes the line with the last comment;
+- new comments are always written in the syntax of the file;
+- every file that needs the line gets its own, also in a paper: a file must read the same when it is sent alone;
+- **Settings > This file > Rewrite them as ...** rewrites every comment of the open file in the syntax of the machine, in one undo step.
+
+Rules for the line:
+
+- It may stand on any line of the file; the first one counts. In Markdown, a line inside a fenced code block is an example and does not count.
+- A file in the default syntax needs no line and gets none.
+- A line that starts with `txted comments` and cannot be read is an error: txted reports it with its line number and writes no comment to the file until it is corrected or removed, and `txted comments` fails.
+- The delimiters cannot contain the words `TEXT` or `COMMENT`, nor a line break, nor `-->` in Markdown; the settings refuse such delimiters.
+
+When you write comments by hand or from a program: use the syntax of the file.
+That is the one of its line, or the default when it has no line.
+For the first comment of a file of a LaTeX paper, use the syntax of the other files of the paper, and add the line when that is not the default.
+Leave the line in place; when you remove the last comment of a file you may remove the line too.
 
 ## What counts as a comment (reading)
 
@@ -72,6 +124,10 @@ This definition prints the text and drops the comment:
 \newcommand{\cmt}[2]{#1}
 ```
 
+A paper written with another macro defines that one instead, for example `\newcommand{\note}[2]{#1}`.
+One definition serves the whole paper, since txted writes the first comment of a file as the other files of the paper are written.
+A paper whose files use two macros, after one of them was rewritten from the Settings panel, needs both definitions.
+
 ## Listing the comments of a file
 
 An agent does not need to parse the syntax itself:
@@ -80,7 +136,7 @@ An agent does not need to parse the syntax itself:
 txted comments paper.tex
 ```
 
-prints every comment as JSON, using the delimiters of the current config:
+prints every comment as JSON, read with the syntax of the file (see "Which syntax a file uses"):
 
 ```json
 {
@@ -105,4 +161,6 @@ When the comment asks for a change, that is the corrected text; when it needs no
   txted accepts and displays such comments; `txted comments <file>` lists them.
 - A tool that marks a block as taken by writing an identifier after the opening, as in `{{#abc123 TEXT [[...]]}}`, changes the text: txted shows `#abc123` as part of the text until the block is cleaned up.
 - In LaTeX, a selection that starts or ends inside `\(...\)` or `\[...\]` math, inside an environment, or inside a `%` line comment can produce a file that does not compile, even though the comment itself is well formed.
-- Changing the delimiters in the settings does not convert comments already written in files.
+- Changing the delimiters in the settings does not convert comments already written in files: each file keeps its own until it is rewritten from the Settings panel, one file at a time.
+- A file written by hand in a non-default syntax, without the line, is read only on a machine set to that syntax, or as a file of a paper whose syntax it is. txted adds the line the first time it writes a comment to such a file, and when the setting of the machine changes while the file is open.
+- A folder of Markdown files is not a project: a file without comments gets its first one in the syntax of the machine, whatever the files next to it use.

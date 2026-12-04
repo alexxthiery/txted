@@ -55,16 +55,38 @@ test('comments are parsed again after an edit, and only then', () => {
   assert.deepEqual(commentsOf(fixed).map((c) => [c.text, c.body]), [['text', 'note']]);
 });
 
-test('new settings change the delimiters in use and the color', () => {
-  const state = editorState('¦a {{ text [[note]] }} and <<other||remark>>');
-  const style = (s) => s.facet(EditorView.editorAttributes).map((a) => a.style).join(';');
-  assert.deepEqual(commentsOf(state).map((c) => c.text), ['text']);
-  assert.match(style(state), /--cmt: #d9a400/);
+const ANGLE = { open: '<<', mid: '||', close: '>>', balanced: false };
 
-  const custom = { syntax: { open: '<<', mid: '||', close: '>>', balanced: false }, color: '#0088cc' };
-  const changed = state.update({ effects: setSettings.of(custom) }).state;
+test('new settings change the color, and the delimiters of a file that has no comments yet', () => {
+  const custom = { syntax: ANGLE, color: '#0088cc', type: 'md' };
+  const style = (s) => s.facet(EditorView.editorAttributes).map((a) => a.style).join(';');
+  const fresh = editorState('¦only <<other||remark>> here');
+  assert.deepEqual([commentsOf(fresh).length, style(fresh).includes('--cmt: #d9a400')], [0, true]);
+  const changed = fresh.update({ effects: setSettings.of(custom) }).state;
   assert.deepEqual(commentsOf(changed).map((c) => [c.text, c.body]), [['other', 'remark']]);
   assert.match(style(changed), /--cmt: #0088cc/);
+  assert.deepEqual([changed.field(commentField).source, changed.field(commentField).syntax], ['setting', ANGLE]);
+});
+
+test('a file that has comments keeps its syntax when the settings change', () => {
+  // Changing the delimiters in Settings used to turn every existing comment into plain text.
+  const state = editorState('¦a {{ text [[note]] }} and <<other||remark>>');
+  const changed = state.update({ effects: setSettings.of({ syntax: ANGLE, color: '#0088cc', type: 'md' }) }).state;
+  assert.deepEqual(commentsOf(changed).map((c) => [c.text, c.body]), [['text', 'note']]);
+  assert.equal(changed.field(commentField).source, 'default');
+  assert.equal(changed.field(commentField).syntax, state.field(commentField).syntax, 'the same syntax is the same object');
+});
+
+test('the field says which syntax the file is read with, and follows its syntax line as it is typed', () => {
+  const state = editorState('¦<!-- txted comments: <<TEXT||COMMENT>> -->\na <<text||note>> b');
+  const field = state.field(commentField);
+  assert.deepEqual([field.source, field.syntax, field.problem], ['line', ANGLE, null]);
+  assert.equal(state.sliceDoc(field.line.from, field.line.to), '<!-- txted comments: <<TEXT||COMMENT>> -->');
+  assert.deepEqual(commentsOf(state).map((c) => [c.text, c.body]), [['text', 'note']], 'the example in the line is not a comment');
+
+  const broken = state.update({ changes: { from: 21, to: 23 } }).state.field(commentField); // "<<" removed
+  assert.match(broken.problem, /Line 1 .*before TEXT/);
+  assert.deepEqual([broken.source, broken.line, broken.comments], ['setting', null, []]);
 });
 
 test('latex comments are drawn the same way', () => {

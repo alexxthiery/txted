@@ -13,7 +13,7 @@ import { InvalidInput } from './errors.js';
 import { chooseSavePath } from './picker.js';
 import { fileType } from '../src/text/filetypes.js';
 import { createLatex } from './latex.js';
-import { projectComments, projectStructure } from './texpaper.js';
+import { projectComments, projectStructure, paperSyntax } from './texpaper.js';
 import { viewFile } from './viewfile.js';
 
 /** The absolute path in the `path` query parameter. */
@@ -76,6 +76,19 @@ function checkSaveBody(body) {
 export function createRoutes({ home, log, choosePath = chooseSavePath, latex = createLatex({ home, log }) }) {
   const historyDir = path.join(home, 'history');
 
+  /** The comment syntax of the paper a LaTeX file belongs to, or null (see paperSyntax). */
+  function syntaxOfPaper(filePath) {
+    if (fileType(filePath) !== 'tex') return null;
+    try {
+      return paperSyntax(filePath, loadConfig(home).syntax.tex, home);
+    } catch (error) {
+      if (!error.syscall) throw error; // not a refusal of the file system: a fault of ours
+      // A folder around the file that cannot be read must not keep the file from opening.
+      log.error('paper-syntax', { path: filePath, code: error.code, message: error.message });
+      return null;
+    }
+  }
+
   return {
     'GET /api/file': (url) => {
       const filePath = documentPath(url);
@@ -84,7 +97,8 @@ export function createRoutes({ home, log, choosePath = chooseSavePath, latex = c
       const snapshotId = doc.isNew ? null : snapshot(historyDir, filePath, diskText);
       log.info('open', { path: filePath, bytes: Buffer.byteLength(diskText), snapshot: snapshotId });
       // `draft`: unsaved text kept from an earlier session, for the page to offer back.
-      return { path: filePath, type: fileType(filePath), ...doc, draft: readDraft(home, filePath) };
+      // `paperSyntax`: how the first comment of this file is written when it is a file of a paper that has comments.
+      return { path: filePath, type: fileType(filePath), ...doc, draft: readDraft(home, filePath), paperSyntax: syntaxOfPaper(filePath) };
     },
     'GET /api/stat': (url) => ({ mtimeMs: mtimeOf(documentPath(url)) }),
     'PUT /api/file': async (url, readBody) => {

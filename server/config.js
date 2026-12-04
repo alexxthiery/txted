@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { commentProblem } from '../src/text/comments.js';
 import { FILE_TYPES } from '../src/text/filetypes.js';
+import { DEFAULT_SYNTAX, declarationProblem } from '../src/text/filesyntax.js';
 import { InvalidInput } from './errors.js';
 
 /** State directory: config, server info, log, history. Override with TXTED_HOME. */
@@ -18,10 +19,7 @@ const CONFIG_VERSION = 2;
 
 const DEFAULT_CONFIG = {
   version: CONFIG_VERSION,
-  syntax: {
-    md: { open: '{{ ', mid: ' [[', close: ']] }}', balanced: false },
-    tex: { open: '\\cmt{', mid: '}{', close: '}', balanced: true },
-  },
+  syntax: DEFAULT_SYNTAX, // for files that have no comments yet: a file with comments keeps its own (src/text/filesyntax.js)
   color: '#d9a400', // highlight and chip color of comments
   lineWidth: { source: 105, preview: 72 }, // widest line of text, in characters, in each pane
   keys: { comment: 'Mod-k', toggleRaw: 'Mod-Shift-e', removeComment: 'Mod-Shift-k' },
@@ -52,7 +50,7 @@ function checkString(value, where) {
   if (typeof value !== 'string' || value.trim() === '') fail(where, 'must be a non-empty string', value);
 }
 
-function checkSyntax(syntax, where) {
+function checkSyntax(syntax, where, type) {
   checkObject(syntax, ['open', 'mid', 'close', 'balanced'], where);
   for (const name of ['open', 'mid', 'close']) checkString(syntax[name], `${where}.${name}`);
   if (typeof syntax.balanced !== 'boolean') fail(`${where}.balanced`, 'must be true or false', syntax.balanced);
@@ -60,6 +58,9 @@ function checkSyntax(syntax, where) {
   if (commentProblem('sample text', 'sample comment', syntax)) {
     fail(where, 'is ambiguous: a comment written with these delimiters cannot be read back');
   }
+  // A file in another syntax than the default says so in a line; a syntax no line can say would be lost with the file.
+  const unsayable = declarationProblem(syntax, type);
+  if (unsayable) fail(where, unsayable);
 }
 
 // A shortcut in CodeMirror's notation: modifiers joined by "-", then one key.
@@ -81,7 +82,7 @@ export function validateConfig(config) {
   checkObject(config, ['version', 'syntax', 'color', 'lineWidth', 'keys'], 'config');
   if (config.version !== CONFIG_VERSION) fail('config.version', `must be ${CONFIG_VERSION}`, config.version);
   checkObject(config.syntax, FILE_TYPES, 'config.syntax');
-  for (const type of FILE_TYPES) checkSyntax(config.syntax[type], `config.syntax.${type}`);
+  for (const type of FILE_TYPES) checkSyntax(config.syntax[type], `config.syntax.${type}`, type);
   if (typeof config.color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(config.color)) {
     fail('config.color', 'must be a hex color like #d9a400', config.color);
   }

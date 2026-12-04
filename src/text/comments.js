@@ -132,9 +132,14 @@ export function parseComments(doc, syntax) {
  *   1-based line on which the commented text starts
  */
 export function listComments(doc, syntax) {
+  return commentList(doc, parseComments(doc, syntax));
+}
+
+/** The same for comments already parsed from `doc`, in document order. */
+export function commentList(doc, comments) {
   let line = 1;
   let scanned = 0;
-  return parseComments(doc, syntax).map((c) => {
+  return comments.map((c) => {
     for (; scanned < c.textFrom; scanned++) if (doc[scanned] === '\n') line++;
     return { line, text: c.text, comment: c.body };
   });

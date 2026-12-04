@@ -6,7 +6,7 @@ import { Prec } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 import { commentField, chipClick, setRaw } from '../state/decorations.js';
 import {
-  commentAtSelection, commentTarget, addComment, changeComment, removeComment, stepIntoComment,
+  commentAtSelection, commentTarget, addComment, changeComment, removeComment, useSyntax, stepIntoComment,
 } from '../state/edits.js';
 import { openPopup } from './popup.js';
 import { showBanner, clearBanner } from './banners.js';
@@ -40,6 +40,9 @@ export function removeCommentFrom(view, comment) {
   const problem = apply(view, removeComment(view.state, comment));
   if (problem) hint(problem);
 }
+
+/** Rewrite every comment of the file in `syntax`; returns the problem to show, or null when done. */
+export const rewriteComments = (view, syntax) => apply(view, useSyntax(view.state, syntax));
 
 /** Open the popup on an existing comment, at `anchor` (by default where the comment is in the editor). */
 export function editComment(view, comment, anchor = popupAnchor(view, comment.textTo)) {

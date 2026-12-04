@@ -18,6 +18,7 @@
 import MarkdownIt from 'markdown-it';
 import katex from 'katex';
 import { parseComments } from './comments.js';
+import { withoutSyntaxLine } from './filesyntax.js';
 import { mathPlugin } from './mdmath.js';
 
 // Comments are replaced by markers before Markdown is parsed, so that the
@@ -39,7 +40,8 @@ const katexMath = (tex, display) => katex.renderToString(tex, { displayMode: dis
 const keepLines = (removed) => removed.replace(/[^\n]+/g, '').replace(/\n/g, '\n' + FILL);
 
 /** Replace every comment by "OPEN k END text CLOSE k END"; returns the new source and the comment of each k. */
-function markComments(text, syntax) {
+function markComments(written, syntax) {
+  const text = withoutSyntaxLine(written, 'md'); // the example in a syntax line has the shape of a comment and is none
   const comments = parseComments(text, syntax);
   let source = '';
   let pos = 0;

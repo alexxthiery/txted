@@ -43,7 +43,7 @@ Say it in your own words:
 
 > Resolve the comments in `paper.tex`. Each is written `\cmt{text}{comment}`: do what the comment asks, then replace the whole of it by the final text.
 
-Or hand over the comments as data, whatever the syntax:
+Or hand over the comments as data, whatever the syntax (the delimiters can be changed, and a file that uses other ones says so in one line, so it reads the same on every machine):
 
 ```bash
 txted comments docs/sample/notes.md

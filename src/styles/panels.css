@@ -50,6 +50,10 @@ h2 + .panel-file { margin-top: 0; }
 .settings-save { background: var(--text); border-color: var(--text); color: var(--bg); }
 .settings-status { min-height: 1.4em; margin: 8px 0; font-size: 12px; color: var(--muted); }
 .settings-status.error { color: var(--error); }
+.settings-file p { margin: 0 0 6px; font-size: 12px; }
+.settings-file code { font-family: var(--editor-font); overflow-wrap: anywhere; }
+.settings-file .settings-status:empty { display: none; }
+.settings-rewrite { margin-bottom: 6px; text-align: left; }
 
 /* Left sidebar: file tree and outline */
 

@@ -2,12 +2,17 @@
 // a command applies to, and the document change to make. No DOM, no popup,
 // so all of it runs in unit tests. commands.js turns these into user actions.
 //
-// addComment, changeComment and removeComment return {spec} (a transaction to
-// dispatch) or {problem} (a message for the user); they never throw for user
-// input and never return a change that would corrupt the document.
+// addComment, changeComment, removeComment and useSyntax return {spec} (a
+// transaction to dispatch) or {problem} (a message for the user); they never
+// throw for user input and never return a change that would corrupt the document.
+//
+// Comments are written in the syntax of the file (commentField.syntax). A file
+// in another syntax than the default gets the line that says so with its first
+// comment, and loses it with its last: both in the same undo step.
 
 import { isolateHistory } from '@codemirror/commands';
 import { commentProblem, formatComment } from '../text/comments.js';
+import { needsLine, lineInsertion, lineRemoval, conversion, syntaxExample, sameSyntax } from '../text/filesyntax.js';
 import { commentField } from './decorations.js';
 
 // A target or comment was taken from an earlier document (for example the
@@ -19,6 +24,12 @@ export const DOCUMENT_CHANGED = 'The document changed in the meantime. Close thi
 const ownUndoStep = () => isolateHistory.of('full');
 
 const isCurrent = (state, comment) => state.field(commentField).comments.includes(comment);
+
+/** The change that makes the file say its syntax, when it has to and does not: none or one. */
+function declaration(state) {
+  const file = state.field(commentField);
+  return needsLine(file, file.settings.type) ? [lineInsertion(state.doc.toString(), file.settings.type, file.syntax)] : [];
+}
 
 /** The comment that contains the whole main selection (or the cursor), if any. */
 export function commentAtSelection(state) {
@@ -35,7 +46,7 @@ function selectedRange(state) {
   let from = range.from + (text.length - text.trimStart().length);
   const to = range.to - (text.length - text.trimEnd().length);
   if (from >= to) return null;
-  if (state.field(commentField).settings.syntax.balanced) {
+  if (state.field(commentField).syntax.balanced) {
     // LaTeX: a word right after a backslash is a command name (\alpha). Word
     // selection leaves the backslash out; wrapping "alpha" alone would write
     // \\cmt{alpha}..., which TeX reads as a line break. Take the backslash too.
@@ -69,15 +80,16 @@ export function commentTarget(state) {
 export function addComment(state, target, body) {
   if (state.doc !== target.doc) return { problem: DOCUMENT_CHANGED };
   const { from, to } = target.range;
-  const { syntax } = state.field(commentField).settings;
+  const { syntax, problem: unreadable } = state.field(commentField);
+  if (unreadable) return { problem: unreadable }; // which syntax to write in is not known
   const text = state.sliceDoc(from, to);
   const problem = commentProblem(text, body, syntax);
   if (problem) return { problem };
-  const insert = formatComment(text, body, syntax);
+  const changes = state.changes([...declaration(state), { from, to, insert: formatComment(text, body, syntax) }]);
   return {
     spec: {
-      changes: { from, to, insert },
-      selection: { anchor: from + insert.length },
+      changes,
+      selection: { anchor: changes.mapPos(to, 1) },
       userEvent: 'input.comment',
       annotations: ownUndoStep(),
     },
@@ -90,13 +102,13 @@ export function addComment(state, target, body) {
  */
 export function changeComment(state, comment, body) {
   if (!isCurrent(state, comment)) return { problem: DOCUMENT_CHANGED };
-  const { syntax } = state.field(commentField).settings;
+  const { syntax } = state.field(commentField);
   // Only the new comment needs checking; hand-written text may have spaces at its edges.
   const problem = commentProblem(comment.text.trim() || 'text', body, syntax);
   if (problem) return { problem };
   return {
     spec: {
-      changes: { from: comment.commentFrom, to: comment.commentTo, insert: body.trim() },
+      changes: [...declaration(state), { from: comment.commentFrom, to: comment.commentTo, insert: body.trim() }],
       userEvent: 'input.comment',
       annotations: ownUndoStep(),
     },
@@ -110,14 +122,44 @@ export function changeComment(state, comment, body) {
 export function removeComment(state, comment) {
   if (!isCurrent(state, comment)) return { problem: DOCUMENT_CHANGED };
   const text = state.sliceDoc(comment.textFrom, comment.textTo);
+  const { comments, line } = state.field(commentField);
+  // A file without comments has no syntax to say.
+  const lineGoes = comments.length === 1 && line ? [lineRemoval(state.doc.toString(), line)] : [];
+  const changes = state.changes([...lineGoes, { from: comment.from, to: comment.to, insert: text }]);
   return {
     spec: {
-      changes: { from: comment.from, to: comment.to, insert: text },
-      selection: { anchor: comment.from + text.length },
+      changes,
+      selection: { anchor: changes.mapPos(comment.to, 1) },
       userEvent: 'delete.comment',
       annotations: ownUndoStep(),
     },
   };
+}
+
+/**
+ * The change that makes the file say its syntax, when it has comments in another
+ * syntax than the default and no line: asked before the setting of this machine
+ * changes, after which nothing else would tell how they are written.
+ * @returns {{spec: object}|null} null when nothing is needed
+ */
+export function declareSyntax(state) {
+  const changes = state.field(commentField).comments.length ? declaration(state) : [];
+  return changes.length ? { spec: { changes, userEvent: 'input.comment', annotations: ownUndoStep() } } : null;
+}
+
+/**
+ * Rewrite every comment of the file in `target`, and its syntax line with them.
+ * @param {import('../text/comments.js').Syntax} target
+ * @returns {{problem: string}|{spec: object}}
+ */
+export function useSyntax(state, target) {
+  const file = state.field(commentField);
+  if (file.problem) return { problem: file.problem };
+  if (sameSyntax(file.syntax, target)) return { problem: `This file is already written as ${syntaxExample(target)}.` };
+  const result = conversion(state.doc.toString(), file.settings.type, file, target);
+  if (result.problem) return result;
+  if (result.changes.length === 0) return { problem: 'This file has no comments to rewrite.' };
+  return { spec: { changes: result.changes, userEvent: 'input.comment', annotations: ownUndoStep() } };
 }
 
 /**

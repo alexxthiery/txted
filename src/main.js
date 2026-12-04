@@ -5,9 +5,11 @@
 import './styles/index.css';
 import { EditorView } from '@codemirror/view';
 import { api } from './logic/api.js';
-import { showError } from './ui/banners.js';
+import { showError, showBanner, clearBanner } from './ui/banners.js';
 import { commentExtension, commentField, setSettings } from './state/decorations.js';
 import { commentCommands, commentCommand, editComment, toggleRaw, findAndReplace } from './ui/commands.js';
+import { declareSyntax } from './state/edits.js';
+import { sameSyntax } from './text/filesyntax.js';
 import { createDiskSync } from './logic/disk.js';
 import { browserIo } from './ui/browserio.js';
 import { createEditor } from './ui/editor.js';
@@ -42,8 +44,15 @@ async function start() {
   ]);
   let config = configResponse.config; // replaced when the settings panel saves
 
-  /** Comment syntax for this file's type and comment color, from the current config. */
-  const commentSettings = () => ({ syntax: config.syntax[loaded.type], color: config.color });
+  /** Comment syntax of this machine for this file's type, that of the file's paper, and comment color, from the current config. */
+  const commentSettings = () => ({ syntax: config.syntax[loaded.type], color: config.color, type: loaded.type, paper: loaded.paperSyntax });
+  /** The syntax this file is read and written with: its own when it says so (see text/filesyntax.js). */
+  const fileSyntax = () => view.state.field(commentField).syntax;
+  /** A syntax line that cannot be read stops comments from being written: say so until it is corrected. */
+  function showSyntaxProblem(problem) {
+    if (problem) showBanner('syntax-line', 'warning', `${problem} Until it is corrected or removed, comments cannot be added to this file.`);
+    else clearBanner('syntax-line');
+  }
   /** Settings that are pure styling reach the stylesheet as variables. */
   function showAppearance() {
     const { style } = document.documentElement;
@@ -96,8 +105,10 @@ async function start() {
         rawButton.classList.toggle('active', after.raw);
         if (after.comments !== before.comments || after.settings !== before.settings) {
           panels.refresh('comments');
+          panels.refresh('settings');
           preview?.commentsChanged();
         }
+        if (after.problem !== before.problem) showSyntaxProblem(after.problem);
       }),
     ],
   });
@@ -145,7 +156,7 @@ async function start() {
       view,
       container,
       divider: document.getElementById('divider'),
-      previewer: previewers[loaded.type](container, () => commentSettings().syntax, {
+      previewer: previewers[loaded.type](container, fileSyntax, {
         path: file.path,
         getDocs: () => ({ saved: file.savedDoc, current: view.state.doc }),
         jump: goTo,
@@ -171,6 +182,13 @@ async function start() {
     getConfig: () => config,
     getDefaults: () => configResponse.defaults,
     setConfig(saved) {
+      // The comments of this file were written with the old delimiters: the file says so before they change.
+      const keep = sameSyntax(config.syntax[loaded.type], saved.syntax[loaded.type]) ? null : declareSyntax(view.state);
+      if (keep) {
+        view.dispatch(keep.spec);
+        showBanner('syntax-kept', 'info', 'This file keeps the way its comments are written: a line that says so was added at its top. The new delimiters are for files without comments; Settings can rewrite this one.',
+          [{ label: 'Dismiss', run: () => clearBanner('syntax-kept') }]);
+      }
       config = saved;
       showAppearance();
       view.requestMeasure(); // the line width may have changed
@@ -199,7 +217,7 @@ async function start() {
     view,
     file,
     type: loaded.type,
-    getSyntax: () => commentSettings().syntax,
+    getSyntax: fileSyntax,
     leave: disk.leave,
     goTo,
     onToggle(shown) {
@@ -220,6 +238,7 @@ async function start() {
 
   ready = true;
   showState();
+  showSyntaxProblem(view.state.field(commentField).problem);
   disk.watch();
   view.focus();
   // Opened at a line (a jump from the PDF of another file of the project).
