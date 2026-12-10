@@ -65,22 +65,28 @@ export function magicProgram(text) {
   return ENGINES.includes(program) ? program : null;
 }
 
-// Packages that only XeLaTeX and LuaLaTeX can load, or that are loaded for them; the second list is LuaLaTeX's alone.
-const UNICODE_PACKAGES = new Set(['fontspec', 'unicode-math', 'polyglossia', 'xeCJK', 'mathspec', 'xltxtra']);
+// What says which engine a paper is written for: packages that run Lua, packages that only XeLaTeX has,
+// and packages that load fonts by name, which both of them read.
 const LUA_PACKAGES = new Set(['luacode', 'luatexja', 'luatexja-fontspec', 'lualatex-math', 'luamplib', 'luatextra']);
+const XETEX_PACKAGES = new Set(['xeCJK', 'mathspec', 'xltxtra', 'xunicode']);
+const FONT_PACKAGES = new Set(['fontspec', 'unicode-math', 'polyglossia']);
 
 /**
- * The engine a LaTeX text is written for, when what it loads says so: "lualatex" when it runs Lua,
- * "xelatex" when it loads fonts by name (fontspec, unicode-math, \setmainfont), null when any engine reads it.
- * A paper made by Pandoc is of the second kind even where it also has a branch for pdfLaTeX:
- * it was built with the other engine, and its text may hold characters pdfLaTeX has no glyph for.
+ * The engine a LaTeX text is written for, when what it loads says so; null when any engine reads it.
+ * "xelatex" only for what XeLaTeX alone has (xeCJK, a \XeTeX... primitive). "lualatex" when the text runs Lua, and
+ * also when it loads fonts by name (fontspec, unicode-math, \setmainfont), which both engines do: LuaLaTeX finds a
+ * font by its name wherever it is installed, XeLaTeX only among the fonts of the system, not those of the TeX installation.
+ * A paper made by Pandoc loads fonts by name even where it also has a branch for pdfLaTeX:
+ * it was not built with pdfLaTeX, and its text may hold characters pdfLaTeX has no glyph for.
  * @returns {'xelatex'|'lualatex'|null}
  */
 export function writtenFor(text) {
   const source = withoutComments(text);
   const packages = [...source.matchAll(/\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\])?\s*\{([^{}]*)\}/g)].flatMap((match) => match[1].split(',').map((name) => name.trim()));
-  if (packages.some((name) => LUA_PACKAGES.has(name)) || /\\directlua(?![A-Za-z])/.test(source)) return 'lualatex';
-  if (packages.some((name) => UNICODE_PACKAGES.has(name)) || /\\set(?:main|sans|mono|math)font(?![A-Za-z])/.test(source)) return 'xelatex';
+  const loads = (names) => packages.some((name) => names.has(name));
+  if (loads(LUA_PACKAGES) || /\\directlua(?![A-Za-z])/.test(source)) return 'lualatex';
+  if (loads(XETEX_PACKAGES) || /\\XeTeX[a-z]/.test(source)) return 'xelatex';
+  if (loads(FONT_PACKAGES) || /\\set(?:main|sans|mono|math)font(?![A-Za-z])/.test(source)) return 'lualatex';
   return null;
 }
 

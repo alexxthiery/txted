@@ -69,8 +69,9 @@ export function buildFolder(home, root) {
 function engineOf(project) {
   const named = magicProgram(fs.readFileSync(project.root, 'utf8'));
   if (named) return named;
-  const needed = [...project.files].filter((file) => file.endsWith('.tex') && fs.existsSync(file)).map((file) => writtenFor(fs.readFileSync(file, 'utf8')));
-  return needed.find((engine) => engine === 'lualatex') ?? needed.find(Boolean) ?? 'pdflatex';
+  // Read as one text: what only XeLaTeX has, in one file, must outweigh fonts by name in another.
+  const texts = [...project.files].filter((file) => file.endsWith('.tex') && fs.existsSync(file)).map((file) => fs.readFileSync(file, 'utf8'));
+  return writtenFor(texts.join('\n')) ?? 'pdflatex';
 }
 
 const mtimeOrNull = (file) => (fs.existsSync(file) ? fs.statSync(file).mtimeMs : null);

@@ -56,16 +56,21 @@ test('magicRoot reads "% !TEX root" near the top of the file, and only there', (
   assert.equal(magicRoot(`${'line\n'.repeat(30)}% !TEX root = main.tex\n`), null);
 });
 
-test('writtenFor tells a preamble made for XeLaTeX or LuaLaTeX from one any engine reads', () => {
+test('writtenFor tells a preamble made for LuaLaTeX or XeLaTeX from one any engine reads', () => {
   // A paper made by Pandoc for XeLaTeX was typeset with pdfLaTeX: "Unicode character (U+2500) not set up for use with LaTeX".
   const pandoc = '\\usepackage{iftex}\n\\ifPDFTeX\n  \\usepackage[utf8]{inputenc}\n\\else\n  \\usepackage{unicode-math} % this also loads fontspec\n\\fi\n';
-  assert.equal(writtenFor(pandoc), 'xelatex');
-  assert.equal(writtenFor('\\usepackage[no-math]{fontspec}'), 'xelatex');
-  assert.equal(writtenFor('\\usepackage{amsmath, polyglossia}'), 'xelatex');
-  assert.equal(writtenFor('\\RequirePackage{xeCJK}'), 'xelatex');
-  assert.equal(writtenFor('\\setmainfont{TeX Gyre Pagella}'), 'xelatex');
-  assert.equal(writtenFor('\\usepackage{fontspec}\n\\usepackage{luacode}'), 'lualatex');
-  assert.equal(writtenFor('\\usepackage{fontspec}\n\\directlua{tex.print(1)}'), 'lualatex');
+  assert.equal(writtenFor(pandoc), 'lualatex');
+  // Fonts by name are read by both engines, but XeLaTeX finds only those installed in the system: a syllabus set in
+  // "Source Serif Pro", a font of the TeX installation, was typeset with XeLaTeX and stopped on "installed font not found".
+  assert.equal(writtenFor('\\usepackage[no-math]{fontspec}'), 'lualatex');
+  assert.equal(writtenFor('\\usepackage{amsmath, polyglossia}'), 'lualatex');
+  assert.equal(writtenFor('\\setmainfont{Source Serif Pro}'), 'lualatex');
+  assert.equal(writtenFor('\\usepackage{luacode}'), 'lualatex');
+  assert.equal(writtenFor('\\directlua{tex.print(1)}'), 'lualatex');
+  // What only XeLaTeX has decides for it, fonts or not.
+  assert.equal(writtenFor('\\usepackage{fontspec}\n\\RequirePackage{xeCJK}'), 'xelatex');
+  assert.equal(writtenFor('\\usepackage{fontspec}\n\\XeTeXlinebreaklocale "zh"'), 'xelatex');
+  assert.equal(writtenFor('\\usepackage{fontspec}\n\\ifXeTeX\\fi Set with \\XeTeX{} or \\XeLaTeX.'), 'lualatex', 'a test for the engine and its logo ask for nothing');
   // Nothing that asks for one of them: any engine will do.
   assert.equal(writtenFor('\\documentclass{article}\n\\usepackage[utf8]{inputenc}\n\\usepackage{amsmath,iftex}'), null);
   assert.equal(writtenFor('% \\usepackage{fontspec}\n\\usepackage{myfontspec}\nThe fontspec package is not used.'), null);

@@ -72,7 +72,7 @@ test('the engine is pdflatex unless the document or a latexmkrc says otherwise',
   assert.deepEqual(await engineArgs({ 'main.tex': MAIN, '.latexmkrc': '$bibtex_use = 2;\n' }), ['-pdf']);
 });
 
-test('a paper whose preamble is written for XeLaTeX or LuaLaTeX is typeset with it', async (t) => {
+test('a paper whose preamble is written for LuaLaTeX or XeLaTeX is typeset with it', async (t) => {
   // pdfLaTeX stops on such a paper, or prints it in other fonts and without the characters it has no glyph for.
   const home = tempDir(t);
   const engineArgs = async (files) => {
@@ -81,11 +81,15 @@ test('a paper whose preamble is written for XeLaTeX or LuaLaTeX is typeset with 
     return calls[0].args.filter((a) => /^-pdf/.test(a));
   };
   const fonts = '\\documentclass{article}\n\\usepackage{fontspec}\n\\begin{document}\n';
-  assert.deepEqual(await engineArgs({ 'main.tex': fonts }), ['-pdfxe']);
-  assert.deepEqual(await engineArgs({ 'main.tex': fonts.replace('fontspec', 'luacode') }), ['-pdflua']);
+  assert.deepEqual(await engineArgs({ 'main.tex': fonts }), ['-pdflua']);
+  assert.deepEqual(await engineArgs({ 'main.tex': fonts.replace('fontspec', 'xeCJK') }), ['-pdfxe']);
   // The preamble may be a file of its own.
-  assert.deepEqual(await engineArgs({ 'main.tex': '\\documentclass{article}\n\\input{preamble}\n\\begin{document}\n', 'preamble.tex': '\\usepackage{unicode-math}\n' }), ['-pdfxe']);
+  const main = '\\documentclass{article}\n\\input{preamble}\n\\begin{document}\n';
+  assert.deepEqual(await engineArgs({ 'main.tex': main, 'preamble.tex': '\\usepackage{unicode-math}\n' }), ['-pdflua']);
+  // The paper is one text: what only XeLaTeX has, in one file, outweighs fonts by name in another.
+  assert.deepEqual(await engineArgs({ 'main.tex': `${main}\\input{chinese}`, 'preamble.tex': '\\usepackage{fontspec}', 'chinese.tex': '\\usepackage{xeCJK}' }), ['-pdfxe']);
   // What the paper says itself comes first.
+  assert.deepEqual(await engineArgs({ 'main.tex': `% !TEX program = xelatex\n${fonts}` }), ['-pdfxe']);
   assert.deepEqual(await engineArgs({ 'main.tex': `% !TEX program = pdflatex\n${fonts}` }), ['-pdf']);
   assert.deepEqual(await engineArgs({ 'main.tex': fonts, 'latexmkrc': '$pdf_mode = 1;\n' }), []);
   // A file of the paper that is not there is for TeX to report, not a reason to fail before it runs.
