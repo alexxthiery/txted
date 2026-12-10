@@ -113,9 +113,17 @@ export function pretexFor(syntax, color) {
   const name = /^\\([A-Za-z]+)\{$/.exec(syntax.open.trim())?.[1];
   if (!name || syntax.mid.trim() !== '}{' || syntax.close.trim() !== '}') return '';
   const rgb = [1, 3, 5].map((at) => (parseInt(color.slice(at, at + 2), 16) / 255).toFixed(3)).join(',');
-  // \begingroup, not braces: inside a formula braces would change the spacing.
-  const shown = `\\begingroup\\ifdefined\\color\\color[rgb]{${rgb}}\\fi#1\\endgroup`;
-  return `\\AtBeginDocument{\\providecommand{\\${name}}[2]{#1}\\renewcommand{\\${name}}[2]{${shown}}}` +
+  // The rule: what builds with the paper's own definition, "#1", builds here.
+  // No group around the text: a comment may start in one cell of a table or of an alignment and end in another.
+  // The color is switched on, and the one in force before is put back by hand where the comment ends, and once more
+  // after each group it ended in without having started there (a formula or a list entered halfway).
+  const shown = `\\long\\def\\txted@shown#1{\\global\\let\\txted@before\\current@color\\xdef\\txted@level{\\the\\currentgrouplevel}\\color[rgb]{${rgb}}#1\\txted@restore}` +
+    '\\def\\txted@restore{\\let\\current@color\\txted@before\\set@color\\ifnum\\currentgrouplevel>\\txted@level\\relax\\aftergroup\\txted@restore\\fi}';
+  // Inside a formula the macro is "#1" itself, reached by expansion alone: anything before the text would stop x^\cmt{2}{...}.
+  // Robust, so that a title is written to the table of contents as it stands; for the bookmarks of the PDF it is "#1" again.
+  const macro = `\\DeclareRobustCommand{\\${name}}[2]{\\ifmmode\\expandafter\\@firstoftwo\\else\\expandafter\\@secondoftwo\\fi{#1}{\\txted@shown{#1}}}`;
+  return `\\makeatletter${shown}\\AtBeginDocument{\\providecommand{\\${name}}[2]{#1}\\ifdefined\\color${macro}\\fi` +
+    `\\ifdefined\\pdfstringdefDisableCommands\\pdfstringdefDisableCommands{\\def\\${name}#1#2{#1}}\\fi}\\makeatother` +
     // Load a color package at the end of the preamble, where the document's own choice is already made.
     '\\ifdefined\\AddToHook\\AddToHook{begindocument/before}{\\RequirePackage{xcolor}}\\fi';
 }

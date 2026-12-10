@@ -48,7 +48,7 @@ test('a build runs latexmk on the main file, in its folder, with every build fil
   assert.ok(outdir.startsWith(path.join(home, 'build') + path.sep), 'nothing is written next to the document');
   assert.deepEqual(args.filter((a) => !a.startsWith('-outdir=') && !a.startsWith('-usepretex=')), ['-pdf', '-synctex=1', '-interaction=nonstopmode', '-file-line-error', 'main.tex']);
   assert.ok(!args.join(' ').includes('shell-escape'), 'a document must not be able to run commands');
-  assert.match(args.find((a) => a.startsWith('-usepretex=')), /\\renewcommand\{\\cmt\}/);
+  assert.match(args.find((a) => a.startsWith('-usepretex=')), /\\DeclareRobustCommand\{\\cmt\}/);
   assert.equal(env.max_print_line, '10000', 'TeX wraps log lines at 79 characters otherwise, cutting file names in two');
   assert.equal(result.ok, true);
   assert.equal(result.root, path.join(dir, 'main.tex'));
@@ -444,6 +444,29 @@ test('a real build: references into another document are resolved, also for a do
   const again = await latex.build(two);
   assert.match(fs.readFileSync(path.join(buildFolder(home, path.join(dir, 'one.tex')), 'one.aux'), 'utf8'), /\\newlabel\{sec:first\}\{\{2\}/);
   assert.notEqual(again.pdf, result.pdf, 'two.tex was typeset again');
+});
+
+test('a real build: a comment builds in the preview wherever it builds with the paper\'s own definition', { skip: !HAS_TEX && 'needs latexmk and synctex' }, async (t) => {
+  // Each of these builds with \newcommand{\cmt}[2]{#1}. The preview colored the text inside a group, and stopped on a comment
+  // that starts in one cell and ends in another, that ends inside a formula or a list it did not start in, and on an exponent.
+  const body = [
+    'A whole formula \\cmt{$x^2$}{a}, a part $a + \\cmt{b}{a} + c$, an exponent $x^\\cmt{2}{a} + y_\\cmt{i}{a}$.',
+    '\\cmt{\\begin{align}\n a &= b \\\\\n c &= d\n\\end{align}}{the whole of it}',
+    '\\begin{align}\n \\cmt{a &= b}{across the sign} \\\\\n \\cmt{c &= d \\\\\n e &= f}{two rows}\n\\end{align}',
+    '\\begin{tabular}{ll} a & b \\\\ \\cmt{c & d}{a row} \\\\ e & f \\end{tabular}',
+    'Text \\cmt{and so\n\\[\n x}{into the formula} = 1\n\\]\nand \\(a + \\cmt{b\\) out}{out of the formula} of it.',
+    'Text \\cmt{before\n\\begin{itemize}\n\\item one}{into the list} more\n\\item two\n\\end{itemize}',
+    'Text\\footnote{A \\cmt{note}{a} here.} \\cmt{one\n\ntwo}{two paragraphs} after.',
+  ].join('\n\n');
+  const dir = project(t, { 'main.tex': `\\documentclass{article}\n\\usepackage{amsmath}\n\\usepackage{hyperref}\n\\begin{document}\n\\tableofcontents\n\\section{A \\cmt{title}{rename} here}\n${body}\n\\end{document}\n` });
+  const home = tempDir(t);
+  const result = await createLatex({ home, log }).build(path.join(dir, 'main.tex'));
+  assert.deepEqual([result.ok, result.errors, result.problem], [true, [], undefined], JSON.stringify(result));
+  // The title reaches the table of contents and the bookmarks of the PDF as text, not as the code that colors it.
+  const toc = fs.readFileSync(path.join(buildFolder(home, path.join(dir, 'main.tex')), 'main.toc'), 'utf8');
+  assert.match(toc, /A \\cmt \{title\}\{rename\} here/);
+  const out = fs.readFileSync(path.join(buildFolder(home, path.join(dir, 'main.tex')), 'main.out'), 'utf8');
+  assert.ok(!/rename|txted/.test(out), out);
 });
 
 test('a real build: a file of the paper that writes its comments with another macro is typeset, colored like the rest', { skip: !HAS_TEX && 'needs latexmk and synctex' }, async (t) => {

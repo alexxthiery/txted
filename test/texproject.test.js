@@ -91,17 +91,22 @@ test('isRootDocument: a file is a main document when \\documentclass is not comm
 
 test('pretexFor colors comments in the PDF without the document defining the macro', () => {
   const pretex = pretexFor(TEX, '#d9a400');
-  // \providecommand first: \renewcommand alone fails when the document never defined \cmt.
-  assert.match(pretex, /\\providecommand\{\\cmt\}\[2\]\{#1\}\\renewcommand\{\\cmt\}\[2\]\{/);
-  assert.match(pretex, /\\color\[rgb\]\{0\.851,0\.643,0\.000\}\\fi#1/, 'rgb is the one color model every color package knows');
+  // \providecommand first: the macro must exist where no color package could be loaded.
+  assert.match(pretex, /\\providecommand\{\\cmt\}\[2\]\{#1\}\\ifdefined\\color\\DeclareRobustCommand\{\\cmt\}\[2\]\{/);
+  assert.match(pretex, /\\color\[rgb\]\{0\.851,0\.643,0\.000\}#1/, 'rgb is the one color model every color package knows');
   assert.match(pretex, /\\AtBeginDocument\{/, 'defined at \\begin{document}, after the document\'s own definition');
+  // A group around the text stopped the build of a comment on a row of an alignment or of a table ("Extra }, or forgotten \endgroup").
+  assert.ok(!/\\begingroup|\\bgroup/.test(pretex), 'no group around the commented text');
+  // In a formula the macro is the paper's own "#1": anything put before the text stops "x^\cmt{2}{...}" ("Missing { inserted").
+  assert.match(pretex, /\\ifmmode\\expandafter\\@firstoftwo\\else\\expandafter\\@secondoftwo\\fi\{#1\}/);
+  assert.ok(!/[%\n]/.test(pretex), 'one line and no %: it is an argument of the command line, read by TeX as one line');
 });
 
 test('pretexFor adds nothing when the comment syntax is not a two-argument macro', () => {
   // Defining a macro for some other syntax would change what the document prints.
   assert.equal(pretexFor({ open: '<<', mid: '|', close: '>>', balanced: true }, '#d9a400'), '');
   assert.equal(pretexFor({ open: '\\note{', mid: '}[', close: ']', balanced: true }, '#d9a400'), '');
-  assert.match(pretexFor({ open: '\\todo{', mid: '}{', close: '}', balanced: true }, '#3B82F6'), /\\renewcommand\{\\todo\}\[2\].*\{0\.231,0\.510,0\.965\}/);
+  assert.match(pretexFor({ open: '\\todo{', mid: '}{', close: '}', balanced: true }, '#3B82F6'), /\{0\.231,0\.510,0\.965\}.*\\DeclareRobustCommand\{\\todo\}\[2\]/);
 });
 
 test('subfileMain names the main file a subfile takes its preamble from', () => {
