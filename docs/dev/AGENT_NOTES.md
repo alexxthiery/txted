@@ -158,6 +158,7 @@ Keep it current: correct an entry that is no longer true instead of adding a con
 - A preview that follows the disk must not be scrolled by typing or by a save: `preview.js` skips `cursorMoved()` after a refresh for it, and `texview.js` scrolls after a build only for the first PDF.
 - The mark of the cursor's line in the PDF is asked for at once when the cursor moves after a pause, and once more when it stops if it kept moving (`reveal` in `texview.js`). A fixed 120 ms wait before every lookup made the mark trail each click by 150 ms; it now takes about 30 ms.
 - A `synctex` lookup that ran out of time is not remembered (`places` in `latex.js`); "this line is not in the PDF" is, until the next build.
+- `synctex edit` may answer with a file that is not of the paper: a generated one (`main.bbl`, `main.toc`), or one of the TeX installation. With LuaLaTeX, every point of the first page of the owner's 40-page Pandoc paper came back as `pgflibraryfadings.code.tex`, line 17; with XeLaTeX the same page gave the paper's own lines. `toSource` answers null for both kinds (a file counts as the paper's when the paper names it or when it is under the main file's folder), so such a click does nothing. Before 2026-12-05 the tab opened the package file and then failed to build it. Tests: `a place in the PDF that comes from a file outside the paper leads nowhere` in `test/latex.test.js`.
 
 ### Look
 

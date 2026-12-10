@@ -278,6 +278,30 @@ test('a place in the PDF that comes from a generated file leads nowhere', async 
   assert.equal(await latex.toSource(path.join(dir, 'main.tex'), 1, 10, 10), null);
 });
 
+test('a place in the PDF that comes from a file outside the paper leads nowhere', async (t) => {
+  // With LuaLaTeX, synctex gave the first page of a paper to a file of a package (pgflibraryfadings.code.tex):
+  // a click there replaced the paper in the tab by that file, which then could not be built.
+  const dir = project(t, { 'paper/main.tex': `${MAIN}\\input{../shared/macros}`, 'paper/drawn/figure.tex': 'x', 'shared/macros.tex': 'x', 'texmf/pgf/fadings.code.tex': 'x' });
+  const home = tempDir(t);
+  const main = path.join(dir, 'paper/main.tex');
+  const real = fs.realpathSync(dir);
+  let answer;
+  const { run } = fakeRun((call) => {
+    if (call.command.endsWith('latexmk')) { fs.writeFileSync(path.join(buildFolder(home, main), 'main.pdf'), '%PDF'); return { code: 0 }; }
+    return { code: 0, stdout: `Output:x\nInput:${real}/${answer}\nLine:17\n` };
+  });
+  const latex = createLatex({ home, log, run, tools });
+  await latex.build(main);
+  answer = 'texmf/pgf/fadings.code.tex';
+  assert.equal(await latex.toSource(main, 1, 10, 10), null);
+  // A file the paper names is one of its own wherever it is, and so is any file under its folder: one read by a
+  // command txted does not know (\import, a macro of the authors) is still a place to go to.
+  answer = 'shared/macros.tex';
+  assert.deepEqual(await latex.toSource(main, 1, 10, 10), { file: path.join(dir, 'shared/macros.tex'), line: 17 });
+  answer = 'paper/drawn/figure.tex';
+  assert.deepEqual(await latex.toSource(main, 1, 10, 10), { file: path.join(dir, 'paper/drawn/figure.tex'), line: 17 });
+});
+
 test('places locates many lines in one call, a few lookups at a time, and answers in the order asked', async (t) => {
   // The notes beside the PDF need the place of every comment of the paper: one
   // process per line, all at once, would start hundreds of them together.

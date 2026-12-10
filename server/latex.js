@@ -239,7 +239,9 @@ export function createLatex({ home, log, run = runProcess, tools = findTool }) {
   const toPdf = async (filePath, line) => (await places(filePath, [{ file: filePath, line }]))[0];
 
   /**
-   * Which source line a place in the PDF comes from, or null when it is not a file of the project.
+   * Which source line a place in the PDF comes from, or null when it is not a file of the paper:
+   * one the paper names, or any file under its folder that TeX did not write itself.
+   * A file of the TeX installation is not one, and synctex does answer with those.
    * @returns {Promise<{file: string, line: number} | null>}
    */
   async function toSource(filePath, page, x, y) {
@@ -251,7 +253,8 @@ export function createLatex({ home, log, run = runProcess, tools = findTool }) {
     const relative = path.relative(fs.realpathSync(places.rootDir), fs.realpathSync(found.file));
     const file = path.join(places.rootDir, relative);
     const generated = fs.realpathSync(found.file).startsWith(fs.realpathSync(places.folder) + path.sep);
-    return generated ? null : { file, line: found.line };
+    const ofThePaper = places.project.files.has(file) || !relative.startsWith('..');
+    return generated || !ofThePaper ? null : { file, line: found.line };
   }
 
   return { build, pdfFile, toPdf, places, toSource };
