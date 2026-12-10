@@ -168,6 +168,27 @@ test('a comment inside a formula highlights the formula and leaves the TeX clean
   assert.match(html, /<mark class="pv-cmt" data-cmt="0"><m class="inline">x = \\frac\{a\}\{b\} \+ 1<\/m><\/mark><span class="pv-note" data-cmt="0">sign\?<\/span>/);
 });
 
+test('a comment on a whole environment leaves it a formula', () => {
+  // "{{ \begin{align} ... \end{align} [[note]] }}" was drawn as a paragraph of TeX source: the marker of the comment stood before \begin.
+  const seen = [];
+  const renderMath = (tex, display) => { seen.push([tex, display]); return plainMath(tex, display); };
+  const html = htmlOf('Text.\n\n{{ \\begin{align}\na &= b \\\\\nc &= d\n\\end{align} [[check]] }}\n\nAfter.', { renderMath });
+  assert.deepEqual(seen, [['\\begin{align*}\na &= b \\\\\nc &= d\n\\end{align*}', true]], 'one displayed formula, without a number, and no marker in its TeX');
+  assert.match(html, /<div class="pv-math"><mark class="pv-cmt" data-cmt="0"><m class="display">[^<]*<\/m><\/mark><span class="pv-note" data-cmt="0">check<\/span><\/div>/);
+  // The comment written on lines of its own, and one that takes the text before the formula with it.
+  seen.length = 0;
+  htmlOf('{{\n\\begin{equation}\nx = 1\n\\end{equation}\n[[check]] }}\n\n{{ So\n\\begin{gather*}\ny\n\\end{gather*} [[why]] }}', { renderMath });
+  assert.deepEqual(seen, [['\\begin{equation*}\nx = 1\n\\end{equation*}', true], ['\\begin{gather*}\ny\n\\end{gather*}', true]]);
+  // Written by hand, with more spaces or none (both are the same comment).
+  seen.length = 0;
+  htmlOf('{{   \\begin{align*}\nz\n\\end{align*}   [[a]] }}\n\n{{\\begin{align*}\nw\n\\end{align*}[[b]]}}', { renderMath });
+  assert.deepEqual(seen, [['\\begin{align*}\nz\n\\end{align*}', true], ['\\begin{align*}\nw\n\\end{align*}', true]]);
+  // Delimiters set without the spaces: the space written after the opening one is then part of the text.
+  seen.length = 0;
+  htmlOf('<< \\begin{align*}\nv\n\\end{align*} || c >>', { renderMath }, { open: '<<', mid: '||', close: '>>', balanced: false });
+  assert.deepEqual(seen, [['\\begin{align*}\nv\n\\end{align*}', true]]);
+});
+
 test('a comment inside an attribute does not break the HTML', () => {
   const html = htmlOf('![{{ a figure [[bigger]] }}](pic.png) and [{{ link [[where?]] }}](http://x.org)');
   assert.ok(!/<img[^>]*<mark/.test(html), html);

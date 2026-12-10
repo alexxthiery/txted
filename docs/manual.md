@@ -69,7 +69,7 @@ A pane that was hidden opens at the place you were looking at in the other one.
 - In Split, click anywhere in the preview to put the cursor on that word in the source. Drag to select text instead of jumping.
 - In Preview, which is for reading, a click stays in the preview; it only marks the place, so the source is there when you switch back.
 - Moving the cursor in the source marks the matching part of the preview and scrolls it into view.
-- Comments show as highlighted text followed by the note; click one to edit it.
+- Comments show as highlighted text followed by the note; click one to edit it. A comment on a formula, or on a part of one, highlights the whole formula.
 - Links work, and never replace the editor: a web address opens in a new tab; a link to a Markdown, LaTeX or text file opens that file in txted, with unsaved work kept as a draft (`Cmd`-click for a new tab); a link to any other file beside the document (`plot.py`, a PDF, a picture) shows it in a new tab, text files as plain text.
 - Pictures with a path relative to the document show in the preview.
 - HTML comments such as `<!-- eq:loss -->` are hidden. Other HTML in the document is shown as text and is never run.

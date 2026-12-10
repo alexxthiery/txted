@@ -160,7 +160,7 @@ export function createMarkdownRenderer({ renderMath = katexMath, imageUrl = (src
     const opening = tex.match(/\d+/g) ?? [];
     const closing = tex.match(/\d+/g) ?? [];
     return opening.join('') + renderMath(tex.replace(ANY_MARK, ''), display) + closing.join('');
-  });
+  }, ANY_MARK);
   pandocPlugin(md);
   md.inline.ruler.before('text', 'html_comment', hideHtmlComment);
   md.renderer.rules.html_comment = () => '';

@@ -73,11 +73,15 @@ function unnumbered(tex, name) {
 }
 
 // Block: \begin{align} ... \end{align} written without $$, as Pandoc reads it. The closing line must end with the \end,
-// and no line in between may be blank.
-function blockEnvironment(state, startLine, endLine, silent) {
+// and no line in between may be blank. `unseen` (a global RegExp, or null) matches what the caller put into the text
+// that is not part of it: the environment is found behind it, and its token carries it in front of the TeX.
+function blockEnvironment(state, startLine, endLine, silent, unseen) {
   if (state.sCount[startLine] - state.blkIndent >= 4) return false; // indented code
-  if (state.src.charCodeAt(state.bMarks[startLine] + state.tShift[startLine]) !== 0x5C /* \ */) return false;
-  const textOf = (line) => state.src.slice(state.bMarks[line] + state.tShift[line], state.eMarks[line]);
+  const first = state.src.charCodeAt(state.bMarks[startLine] + state.tShift[startLine]);
+  if (first !== 0x5C /* \ */ && !(unseen && first > 0x7F)) return false; // the usual case, decided without copying the line
+  const written = (line) => state.src.slice(state.bMarks[line] + state.tShift[line], state.eMarks[line]);
+  // Without it a line may start with the spaces that stood between it and the text.
+  const textOf = unseen ? (line) => written(line).replace(unseen, '').trimStart() : written;
   const opening = ENVIRONMENT.exec(textOf(startLine));
   if (!opening) return false;
   const closing = `\\end{${opening[1]}${opening[2]}}`;
@@ -90,10 +94,14 @@ function blockEnvironment(state, startLine, endLine, silent) {
   if (silent) return true;
 
   const lines = [];
-  for (let i = startLine; i <= line; i++) lines.push(textOf(i));
+  const kept = [];
+  for (let i = startLine; i <= line; i++) {
+    lines.push(textOf(i));
+    if (unseen) kept.push(...(written(i).match(unseen) ?? []));
+  }
   const token = state.push('math_block', 'math', 0);
   token.block = true;
-  token.content = unnumbered(lines.join('\n').trimEnd(), opening[1]);
+  token.content = kept.join('') + unnumbered(lines.join('\n').trimEnd(), opening[1]);
   token.markup = opening[0];
   token.map = [startLine, line + 1];
   state.line = line + 1;
@@ -104,12 +112,13 @@ function blockEnvironment(state, startLine, endLine, silent) {
  * markdown-it plugin.
  * @param {object} md  a MarkdownIt instance
  * @param {(tex: string, display: boolean) => string} renderMath  returns HTML
+ * @param {RegExp|null} [unseen]  global: what the caller put into the text that is not part of it (see blockEnvironment)
  */
-export function mathPlugin(md, renderMath) {
+export function mathPlugin(md, renderMath, unseen = null) {
   md.inline.ruler.before('escape', 'math_inline', inlineMath);
   // `alt`: display math may start right after a line of text, without a blank line.
   md.block.ruler.before('fence', 'math_block', blockMath, { alt: ['paragraph', 'reference', 'blockquote', 'list'] });
-  md.block.ruler.before('fence', 'math_environment', blockEnvironment, { alt: ['paragraph', 'reference', 'blockquote', 'list'] });
+  md.block.ruler.before('fence', 'math_environment', (state, startLine, endLine, silent) => blockEnvironment(state, startLine, endLine, silent, unseen), { alt: ['paragraph', 'reference', 'blockquote', 'list'] });
   md.renderer.rules.math_inline = (tokens, index) => renderMath(tokens[index].content, tokens[index].markup === '$$');
   md.renderer.rules.math_block = (tokens, index) => `<div class="pv-math">${renderMath(tokens[index].content, true)}</div>\n`;
 }
