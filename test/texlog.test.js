@@ -83,6 +83,27 @@ SyncTeX result end
   assert.deepEqual(parseView(output), { page: 2, x: 133.768356, y: 156.585541 - 6.918498, width: 343.71106, height: 6.918498 });
 });
 
+test('parseView covers the whole typeset line when synctex answers with a part of it first', () => {
+  // Real output for the line of "q_t = \frac{..}{..}, \qquad r = \frac{..}{..}" in a displayed formula: the first box
+  // is the left fraction alone, the second the line. The mark in the PDF covered the left fraction only.
+  const record = (page, h, v, W, H) => `Output:/tmp/out/main.pdf\nPage:${page}\nx:${h}\ny:${v}\nh:${h}\nv:${v}\nW:${W}\nH:${H}\nbefore:\noffset:0\nmiddle:\nafter:\n`;
+  // Rounded to a millionth of a point: the edges of the line are sums and differences of those of its boxes.
+  const view = (...records) => Object.fromEntries(Object.entries(parseView(`SyncTeX result begin\n${records.join('')}SyncTeX result end\n`)).map(([key, value]) => [key, Number(value.toFixed(6))]));
+  const fraction = record(1, 251.668518, 158.938568, 41.986942, 23.177685);
+  const line = record(1, 230.429977, 158.938568, 150.387833, 23.177685);
+  assert.deepEqual(view(fraction, line), { page: 1, x: 230.429977, y: 135.760883, width: 150.387833, height: 23.177685 });
+  // A box that sits higher or lower inside the line (an exponent set as text) is still a part of it.
+  const exponent = record(1, 300, 150, 20, 6);
+  assert.deepEqual(view(exponent, line), { page: 1, x: 230.429977, y: 135.760883, width: 150.387833, height: 23.177685 });
+  // What is not on that line stays out: the next line of the paragraph, where the source line goes on, and other pages.
+  const first = record(2, 133.768356, 156.585541, 343.71106, 6.918498);
+  const next = record(2, 133.768356, 168.540741, 343.71106, 6.918498);
+  const expected = { page: 2, x: 133.768356, y: 149.667043, width: 343.71106, height: 6.918498 };
+  assert.deepEqual(view(first, next, record(3, 0, 156.585541, 600, 6.918498)), expected);
+  // Lines set tight, with a tall letter reaching into the line above, are two lines still.
+  assert.deepEqual(view(first, record(2, 100, 166, 400, 12)), expected);
+});
+
 test('parseEdit gives the source file and line for a place in the PDF', () => {
   const output = `SyncTeX result begin
 Output:/tmp/out/main.pdf
