@@ -8,11 +8,11 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { findProject } from './texroot.js';
-import { commentSyntaxes } from './texpaper.js';
+import { commentSyntaxes, commentSpans } from './texpaper.js';
 import { loadConfig } from './config.js';
 import { magicProgram, writtenFor, pretexFor } from '../src/text/texproject.js';
 import { parseLog, changedSources } from '../src/text/texlog.js';
-import { parseView, parseEdit } from '../src/text/synctex.js';
+import { parseViewLines, typesetLines, parseEdit } from '../src/text/synctex.js';
 
 // Where TeX is usually installed. A server started from Finder has a bare PATH.
 const TEX_FOLDERS = ['/Library/TeX/texbin', '/usr/local/bin', '/opt/homebrew/bin', '/usr/bin'];
@@ -203,14 +203,16 @@ export function createLatex({ home, log, run = runProcess, tools = findTool }) {
     return (await run(synctex, args, { cwd: places.rootDir, env: process.env, timeoutMs: LOOKUP_TIMEOUT_MS })).stdout;
   }
 
-  const located = new Map(); // PDF file -> {version, known: Map(line and file -> place or null)}
+  const located = new Map(); // PDF file -> {version, known: Map(line and file -> its typeset lines), spans: see commentSpans}
 
   /**
    * Where source lines are in the PDF: one answer per `{file, line}` (line 1-based), in the order asked.
+   * With `to`, the item is a stretch of lines, the text of a comment: its answer also has `lines`, every
+   * typeset line the stretch is on, the first of which is the place itself.
    * A line is looked up once per build of the PDF, a few lookups at a time.
    * @param {string} filePath  a file of the document
-   * @param {{file: string, line: number}[]} wanted
-   * @returns {Promise<({page: number, x: number, y: number, width: number, height: number} | null)[]>}
+   * @param {{file: string, line: number, to?: number}[]} wanted
+   * @returns {Promise<({page: number, x: number, y: number, width: number, height: number, lines?: object[]} | null)[]>}
    *   null for a line that is not in the PDF, and for all of them when nothing was built
    */
   async function places(filePath, wanted) {
@@ -218,21 +220,31 @@ export function createLatex({ home, log, run = runProcess, tools = findTool }) {
     const version = mtimeOrNull(at.pdf);
     const synctex = tools('synctex', searchPath());
     if (version === null || !synctex) return wanted.map(() => null);
-    if (located.get(at.pdf)?.version !== version) located.set(at.pdf, { version, known: new Map() }); // built anew: every line may have moved
-    const { known } = located.get(at.pdf);
+    if (located.get(at.pdf)?.version !== version) located.set(at.pdf, { version, known: new Map(), spans: null }); // built anew: every line may have moved
+    const found = located.get(at.pdf);
+    const { known } = found;
+    found.spans ??= commentSpans(home, filePath);
+    // A line inside a comment that was built is recorded under the last line of that comment (see commentSpans).
+    const recorded = (file, line) => found.spans.get(file)?.find((span) => line >= span.first && line <= span.last)?.last ?? line;
     // Named relative to the folder TeX ran in: that is how the names were recorded.
-    const keyOf = ({ file, line }) => `${line}:0:${path.relative(at.rootDir, file)}`;
-    const missing = [...new Set(wanted.map(keyOf))].filter((key) => !known.has(key));
+    const keysOf = ({ file, line, to = line }) => [...new Set(Array.from({ length: to - line + 1 }, (_, i) => `${recorded(file, line + i)}:0:${path.relative(at.rootDir, file)}`))];
+    const missing = [...new Set(wanted.flatMap(keysOf))].filter((key) => !known.has(key));
     let next = 0;
     const worker = async () => {
       while (next < missing.length) {
         const key = missing[next++];
         const { stdout, timedOut } = await run(synctex, ['view', '-i', key, '-o', at.pdf], { cwd: at.rootDir, env: process.env, timeoutMs: LOOKUP_TIMEOUT_MS });
-        if (!timedOut) known.set(key, parseView(stdout)); // cut short is not an answer: the line is asked again next time
+        if (!timedOut) known.set(key, parseViewLines(stdout)); // cut short is not an answer: the line is asked again next time
       }
     };
     await Promise.all(Array.from({ length: Math.min(LOOKUPS_AT_ONCE, missing.length) }, worker));
-    return wanted.map((item) => known.get(keyOf(item)) ?? null);
+    return wanted.map((item) => {
+      const lines = typesetLines(keysOf(item).flatMap((key) => known.get(key) ?? [])); // two source lines may share a typeset line
+      if (lines.length === 0) return null;
+      if (item.to === undefined) return lines[0];
+      lines.sort((a, b) => a.page - b.page || a.y - b.y); // synctex lists the lines of a paragraph in no order
+      return { ...lines[0], lines };
+    });
   }
 
   /** Where one source line (1-based) is in the PDF, or null when unknown. */

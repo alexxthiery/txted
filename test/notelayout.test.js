@@ -5,12 +5,12 @@ import { noteItems, placedNotes, lineKey, stackNotes, sameNotes } from '../src/t
 const OPEN = '/p/sections/one.tex';
 // The paper as the server lists it. Its idea of the open file is the saved one: stale while there are unsaved edits.
 const PAPER = { files: [
-  { path: '/p/main.tex', name: 'main.tex', comments: [{ line: 3, text: 'opening', comment: 'too long?' }] },
-  { path: OPEN, name: 'sections/one.tex', comments: [{ line: 9, text: 'stale', comment: 'as saved' }] },
-  { path: '/p/sections/two.tex', name: 'sections/two.tex', comments: [{ line: 1, text: 'b', comment: 'c' }, { line: 40, text: 'd', comment: 'e' }] },
+  { path: '/p/main.tex', name: 'main.tex', comments: [{ line: 3, text: 'opening', comment: 'too long?', lastLine: 3 }] },
+  { path: OPEN, name: 'sections/one.tex', comments: [{ line: 9, text: 'stale', comment: 'as saved', lastLine: 9 }] },
+  { path: '/p/sections/two.tex', name: 'sections/two.tex', comments: [{ line: 1, text: 'b', comment: 'c', lastLine: 1 }, { line: 40, text: 'd', comment: 'e', lastLine: 42 }] },
 ] };
 // Comments of the open file, from the editor: 0-based lines of the text being edited.
-const OWN = [{ index: 0, line: 4, text: 'claim', body: 'cite' }, { index: 1, line: 12, text: 'new', body: 'just typed' }];
+const OWN = [{ index: 0, line: 4, lastLine: 4, text: 'claim', body: 'cite' }, { index: 1, line: 12, lastLine: 15, text: 'new', body: 'just typed' }];
 const threeLinesAdded = (line) => Math.max(0, line - 3); // three unsaved lines at the top of the open file
 
 test('noteItems lists the comments of the whole paper, the open file as it is in the editor', () => {
@@ -34,6 +34,11 @@ test('noteItems asks for the line of the saved text, counted from 1 as the PDF l
   assert.deepEqual(noteItems(OWN, null, OPEN, threeLinesAdded).map((item) => item.line), [2, 10]);
 });
 
+test('noteItems says on which line each comment ends: its note marks all of the commented text', () => {
+  // A comment on a paragraph written on four lines had its band on one typeset line.
+  assert.deepEqual(noteItems(OWN, PAPER, OPEN, threeLinesAdded).map((item) => [item.line, item.to]), [[3, 3], [2, 2], [10, 13], [1, 1], [40, 42]]);
+});
+
 test('noteItems shows the open file even when the paper does not list it, or is not known yet', () => {
   const elsewhere = { files: [PAPER.files[0]] };
   assert.deepEqual(noteItems(OWN, elsewhere, OPEN, (line) => line).map((item) => item.text), ['claim', 'new', 'opening']);
@@ -43,9 +48,9 @@ test('noteItems shows the open file even when the paper does not list it, or is 
 
 const PLACE = (page, y) => ({ page, x: 72, y, width: 300, height: 9 });
 const ITEMS = [
-  { file: '/p/main.tex', line: 3, text: 'opening', comment: 'too long?', index: null, name: 'main.tex' },
-  { file: OPEN, line: 2, text: 'claim', comment: 'cite', index: 0, name: null },
-  { file: OPEN, line: 10, text: 'new', comment: 'just typed', index: 1, name: null },
+  { file: '/p/main.tex', line: 3, to: 3, text: 'opening', comment: 'too long?', index: null, name: 'main.tex' },
+  { file: OPEN, line: 2, to: 2, text: 'claim', comment: 'cite', index: 0, name: null },
+  { file: OPEN, line: 10, to: 13, text: 'new', comment: 'just typed', index: 1, name: null },
 ];
 
 test('placedNotes gives each note its place in the PDF on screen, and leaves out a line that is not in it', () => {
@@ -68,7 +73,9 @@ test('placedNotes keeps a note where it was in the previous PDF until the new on
 
 test('lineKey tells apart the same line number in two files', () => {
   assert.notEqual(lineKey({ file: '/p/a.tex', line: 12 }), lineKey({ file: '/p/b.tex', line: 12 }));
-  assert.equal(lineKey({ file: '/p/a.tex', line: 12, text: 'x' }), lineKey({ file: '/p/a.tex', line: 12, text: 'y' }));
+  assert.equal(lineKey({ file: '/p/a.tex', line: 12, to: 12, text: 'x' }), lineKey({ file: '/p/a.tex', line: 12, to: 12, text: 'y' }));
+  // A comment that grew by a line covers more of the page: it is located again.
+  assert.notEqual(lineKey({ file: '/p/a.tex', line: 12, to: 12 }), lineKey({ file: '/p/a.tex', line: 12, to: 13 }));
 });
 
 test('stackNotes leaves notes where they belong when they do not touch', () => {
@@ -94,6 +101,7 @@ test('sameNotes tells an unchanged set of notes from a changed one, so that typi
   assert.equal(sameNotes(notes, [{ ...notes[0], comment: 'cite!' }]), false);
   assert.equal(sameNotes(notes, [{ ...notes[0], index: 1 }]), false, 'the index is what a click edits');
   assert.equal(sameNotes(notes, [{ ...notes[0], place: { ...place, y: 9 } }]), false);
+  assert.equal(sameNotes(notes, [{ ...notes[0], place: { ...place, lines: [place, { ...place, y: 14 }] } }]), false, 'a band more');
   assert.equal(sameNotes(notes, []), false);
   assert.equal(sameNotes(null, []), false, 'nothing drawn yet is not the same as nothing to draw');
 });

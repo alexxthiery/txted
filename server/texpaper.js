@@ -45,10 +45,10 @@ function sourcesOf(files, home = null) {
  * from which TeX resolves every \\input.
  * @throws {InvalidInput} when the file has no main document (see findProject)
  */
-function paperFiles(home, filePath, describe) {
+function paperFiles(home, filePath, describe, { drafts = true } = {}) {
   const { root, files } = findProject(filePath);
   const setting = loadConfig(home).syntax.tex;
-  const sources = sourcesOf(files, home);
+  const sources = sourcesOf(files, drafts ? home : null);
   const paper = sharedSyntax(sources.map((source) => source.text), 'tex', setting);
   return {
     root,
@@ -70,7 +70,38 @@ function paperFiles(home, filePath, describe) {
  *   `name` is relative to the main file's folder; `problem` says why a file could not be read.
  */
 export function projectComments(home, filePath) {
-  return paperFiles(home, filePath, (read, text) => ({ comments: commentList(text, read.comments), ...(read.problem ? { problem: read.problem } : {}) }));
+  return paperFiles(home, filePath, (read, text) => {
+    const ends = lineCounter(text);
+    // `lastLine`: the line the comment ends on, for the notes beside the PDF, which mark all of the commented text.
+    const comments = commentList(text, read.comments).map((item, index) => ({ ...item, lastLine: ends(read.comments[index].to) }));
+    return { comments, ...(read.problem ? { problem: read.problem } : {}) };
+  });
+}
+
+/** For positions asked in rising order: the 1-based line of each. */
+function lineCounter(text) {
+  let line = 1;
+  let scanned = 0;
+  return (position) => {
+    for (; scanned < position; scanned++) if (text[scanned] === '\n') line++;
+    return line;
+  };
+}
+
+/**
+ * The comments of the paper that run over several lines, per file, as {first, last} lines (1-based), for
+ * comments written as a macro. TeX reads the text of such a comment whole, as an argument, and records all of it
+ * under the line the comment ends on: a lookup in the PDF for any of these lines must ask for the last one.
+ * Files as on disk, which is what TeX read.
+ * @returns {Map<string, {first: number, last: number}[]>}  keyed by absolute path
+ */
+export function commentSpans(home, filePath) {
+  const { files } = paperFiles(home, filePath, (read, text) => {
+    const lineOf = lineCounter(text);
+    const spans = read.syntax.balanced ? read.comments.map((comment) => ({ first: lineOf(comment.from), last: lineOf(comment.to) })) : [];
+    return { spans: spans.filter((span) => span.last > span.first) };
+  }, { drafts: false });
+  return new Map(files.map((file) => [file.path, file.spans]));
 }
 
 /**

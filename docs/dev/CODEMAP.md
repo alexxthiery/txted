@@ -16,7 +16,7 @@ server/                 the local server; Node built-ins only
   routes.js             what each API route does
   picker.js             system "Save as" dialog (macOS)
   texroot.js            which file is the main LaTeX document of a file; what that document includes, and which documents it reads labels from
-  texpaper.js           a LaTeX paper as a whole: comments and structure of every file, drafts included (Comments and Outline panels); the comment syntax of the paper
+  texpaper.js           a LaTeX paper as a whole: comments and structure of every file, drafts included (Comments and Outline panels); the comment syntax of the paper; the lines of its comments that run over several
   latex.js              LaTeX builds (latexmk) into <home>/build/, their errors, source <-> PDF lookups (synctex)
   errors.js             InvalidInput (400) and ConflictError (409)
   log.js                JSON-lines logger
@@ -64,7 +64,7 @@ src/                    the browser page, bundled by esbuild into dist/; one fol
     pdfpages.js         the pages of a PDF drawn with pdf.js: which are drawn, a mark, the point under a click, following links
     pdfzoom.js          zoom of the PDF pane: its control, pinch and Cmd-scroll, remembered in the browser
     pdflinks.js         the links of a PDF page as clickable areas; where a link inside the document leads
-    pdfnotes.js         the notes beside the pages: one per comment, level with its line, and a band over the line
+    pdfnotes.js         the notes beside the pages: one per comment, level with its line, and a band over each line of its text
     papernotes.js       which notes to show and when: asks the server for the paper's comments and for the place of each line
     sidebar.js          left sidebar: outline (the whole paper for LaTeX) and file tree
     resize.js           draggable edges: pure width rule, drag handling, remembered panel widths
@@ -141,7 +141,7 @@ Put new logic in the lowest layer that can hold it: that is what makes it testab
 | `GET /api/latex/to-pdf?path&line` | where a source line is in the PDF: `{place: {page, x, y, width, height} or null}`, in PDF points from the top left |
 | `GET /api/latex/outline?path` | structure of every file of the paper: `{root, files: [{path, name, draft, headings, includes: [{path, line}]}]}`; the page puts it in reading order (`paperOutline`) |
 | `GET /api/latex/comments?path` | comments of every file of the paper, in reading order: `{root, files: [{path, name, draft, comments, problem?}]}`; unsaved drafts are read instead of the file |
-| `POST /api/latex/places?path` | where many source lines are in the PDF, in one request: body `{lines: [{file, line}]}`, reply `{places: [place or null]}`; looked up once per build, 8 at a time |
+| `POST /api/latex/places?path` | where many source lines are in the PDF, in one request: body `{lines: [{file, line, to?}]}`, reply `{places: [place or null]}`; with `to`, the lines of a comment, whose place also has `lines`, every typeset line of them; looked up once per build, 8 at a time |
 | `GET /api/latex/to-source?path&page&x&y` | which source line a place in the PDF comes from: `{source: {file, line} or null}` |
 
 ## Adding a preview for another file type

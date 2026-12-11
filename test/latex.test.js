@@ -446,6 +446,55 @@ test('a real build: references into another document are resolved, also for a do
   assert.notEqual(again.pdf, result.pdf, 'two.tex was typeset again');
 });
 
+test('a stretch of lines is located as a whole, and a line inside a built comment where TeX recorded it', async (t) => {
+  // TeX records the text of a comment under the line the comment ends on. Asked for the line it starts on,
+  // synctex answers with the nearest line it knows: the note of a comment on a paragraph sat beside the paragraph before.
+  const text = `${MAIN}Before.\n\n\\cmt{One\ntwo\nthree}{note\nof two lines} after.\n\nNew one\nnew two\n\\end{document}\n`;
+  const dir = project(t, { 'main.tex': text });
+  const home = tempDir(t);
+  const main = path.join(dir, 'main.tex');
+  const pdf = path.join(buildFolder(home, main), 'main.pdf');
+  const box = (v) => `Output:x\nPage:1\nh:10\nv:${v}\nW:200\nH:10\n`;
+  const { run, calls } = fakeRun((call) => {
+    if (call.command.endsWith('latexmk')) { fs.writeFileSync(pdf, '%PDF'); return { code: 0 }; }
+    const line = Number(call.args[2].split(':')[0]);
+    // The comment (lines 5 to 8) is on three typeset lines; every other line on one, at 10 times its number.
+    return { code: 0, stdout: line === 8 ? box(300) + box(340) + box(320) : box(10 * line) }; // synctex lists them in no order
+  });
+  const latex = createLatex({ home, log, run, tools });
+  await latex.build(main);
+  const asked = () => calls.filter((call) => call.args[0] === 'view').map((call) => Number(call.args[2].split(':')[0]));
+  const tops = (place) => place.lines.map((line) => line.y);
+
+  // The note of the comment: asked from the line its text starts on to the line the comment ends on.
+  const [note] = await latex.places(main, [{ file: main, line: 5, to: 8 }]);
+  assert.deepEqual(asked(), [8], 'one lookup, at the line TeX recorded the text under');
+  assert.deepEqual([note.y, tops(note)], [290, [290, 310, 330]], 'the note is level with the top typeset line, the bands cover all three, down the page');
+  // The cursor on a line inside the comment: the place of the comment, not of a neighbouring paragraph.
+  assert.deepEqual(await latex.toPdf(main, 6), { page: 1, x: 10, y: 290, width: 200, height: 10 });
+  assert.deepEqual(asked(), [8], 'known already');
+  // A comment typed since the build (lines 10 and 11 of the file TeX read are plain text): each of its lines is where it is.
+  const [fresh] = await latex.places(main, [{ file: main, line: 10, to: 11 }]);
+  assert.deepEqual([fresh.y, tops(fresh)], [90, [90, 100]]);
+  assert.deepEqual(asked(), [8, 10, 11]);
+  // A single line asked without "to" is answered as before, with no list.
+  assert.deepEqual(await latex.places(main, [{ file: main, line: 3 }]), [{ page: 1, x: 10, y: 20, width: 200, height: 10 }]);
+});
+
+test('a real build: the note of a comment on a paragraph is placed on that paragraph, all of it', { skip: !HAS_TEX && 'needs latexmk and synctex' }, async (t) => {
+  const sentence = 'A sentence that is long enough to fill most of a line of the page when it is typeset.';
+  const body = `Before. ${sentence}\n\n\\cmt{${sentence}\n${sentence}\n${sentence}\n${sentence}}{why}\n\nAfter. ${sentence}\n`;
+  const dir = project(t, { 'main.tex': `${MAIN}${body}\\end{document}\n` });
+  const home = tempDir(t);
+  const main = path.join(dir, 'main.tex');
+  const latex = createLatex({ home, log });
+  const result = await latex.build(main);
+  assert.equal(result.ok, true, JSON.stringify(result));
+  const [before, note, after] = await latex.places(main, [{ file: main, line: 3 }, { file: main, line: 5, to: 8 }, { file: main, line: 10 }]);
+  assert.ok(note.lines.length >= 3, `the paragraph is on ${note.lines.length} typeset lines`);
+  assert.ok(before.y < note.y && note.lines.every((line) => line.y > before.y && line.y < after.y), JSON.stringify({ before, note, after }));
+});
+
 test('a real build: a comment builds in the preview wherever it builds with the paper\'s own definition', { skip: !HAS_TEX && 'needs latexmk and synctex' }, async (t) => {
   // Each of these builds with \newcommand{\cmt}[2]{#1}. The preview colored the text inside a group, and stopped on a comment
   // that starts in one cell and ends in another, that ends inside a formula or a list it did not start in, and on an exponent.

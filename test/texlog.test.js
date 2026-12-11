@@ -1,7 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseLog, changedSources } from '../src/text/texlog.js';
-import { parseView, parseEdit } from '../src/text/synctex.js';
+import { parseViewLines, typesetLines, parseEdit } from '../src/text/synctex.js';
+
+// The place of a source line: the first typeset line it is on.
+const parseView = (output) => parseViewLines(output)[0] ?? null;
 
 // Taken from a real pdflatex log (-file-line-error), shortened.
 const LOG = `This is pdfTeX, Version 3.141592653
@@ -102,6 +105,18 @@ test('parseView covers the whole typeset line when synctex answers with a part o
   assert.deepEqual(view(first, next, record(3, 0, 156.585541, 600, 6.918498)), expected);
   // Lines set tight, with a tall letter reaching into the line above, are two lines still.
   assert.deepEqual(view(first, record(2, 100, 166, 400, 12)), expected);
+});
+
+test('parseViewLines gives every typeset line the source line is on, each once', () => {
+  // The text of a comment over a paragraph is all recorded under one source line: the band of its note must cover the paragraph.
+  const record = (page, h, v, W, H) => `Output:/tmp/out/main.pdf\nPage:${page}\nh:${h}\nv:${v}\nW:${W}\nH:${H}\n`;
+  const lines = parseViewLines(`SyncTeX result begin\n${[record(1, 140, 160, 40, 7), record(1, 134, 160, 344, 7), record(1, 134, 172, 344, 7), record(1, 134, 172, 344, 7), record(2, 134, 60, 344, 7)].join('')}SyncTeX result end\n`);
+  assert.deepEqual(lines, [{ page: 1, x: 134, y: 153, width: 344, height: 7 }, { page: 1, x: 134, y: 165, width: 344, height: 7 }, { page: 2, x: 134, y: 53, width: 344, height: 7 }]);
+  assert.deepEqual(parseViewLines('SyncTeX result begin\nSyncTeX result end\n'), []);
+  // The lines of several source lines, put together: a typeset line that two of them share counts once, and none of the lists is changed.
+  const mine = [{ page: 1, x: 134, y: 165, width: 100, height: 7 }];
+  assert.deepEqual(typesetLines([...lines.slice(0, 2), ...mine]), lines.slice(0, 2));
+  assert.deepEqual(mine, [{ page: 1, x: 134, y: 165, width: 100, height: 7 }]);
 });
 
 test('parseEdit gives the source file and line for a place in the PDF', () => {

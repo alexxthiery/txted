@@ -161,7 +161,7 @@ async function start() {
         getDocs: () => ({ saved: file.savedDoc, current: view.state.doc }),
         jump: goTo,
         getComments: () => view.state.field(commentField).comments.map((comment, index) => (
-          { index, line: view.state.doc.lineAt(comment.textFrom).number - 1, text: comment.text, body: comment.body })),
+          { index, line: view.state.doc.lineAt(comment.textFrom).number - 1, lastLine: view.state.doc.lineAt(comment.to).number - 1, text: comment.text, body: comment.body })),
       }),
       onOtherFile: goTo,
       onComment(index, anchor) {

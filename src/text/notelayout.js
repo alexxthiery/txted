@@ -4,27 +4,31 @@
 /**
  * The comments to show as notes: those of the whole paper, with the open file
  * taken from the editor, so that a comment appears as soon as it is typed.
- * @param {{index: number, line: number, text: string, body: string}[]} own
- *   comments of the open file; `line` is 0-based, in the text being edited
- * @param {{files: {path: string, name: string, comments: {line: number, text: string, comment: string}[]}[]} | null} paper
+ * @param {{index: number, line: number, lastLine: number, text: string, body: string}[]} own
+ *   comments of the open file; `line`, where the commented text starts, and `lastLine`, where the comment ends,
+ *   are 0-based, in the text being edited
+ * @param {{files: {path: string, name: string, comments: {line: number, lastLine: number, text: string, comment: string}[]}[]} | null} paper
  *   the paper as the server lists it; null when not known (yet)
  * @param {string} path  the open file
  * @param {(line: number) => number} toSavedLine  line of the edited text -> line of the saved text (0-based)
- * @returns {{file: string, line: number, text: string, comment: string, index: number|null, name: string|null}[]}
- *   `line` is 1-based, in the text the PDF was built from; `index` is the
+ * @returns {{file: string, line: number, to: number, text: string, comment: string, index: number|null, name: string|null}[]}
+ *   `line` to `to` are the lines of the comment, 1-based, in the text the PDF was built from; `index` is the
  *   comment's place in `own`, null for another file; `name` names another file
  */
 export function noteItems(own, paper, path, toSavedLine) {
-  const mine = own.map((comment) => ({ file: path, line: toSavedLine(comment.line) + 1, text: comment.text, comment: comment.body, index: comment.index, name: null }));
+  const mine = own.map((comment) => {
+    const line = toSavedLine(comment.line) + 1;
+    return { file: path, line, to: Math.max(line, toSavedLine(comment.lastLine) + 1), text: comment.text, comment: comment.body, index: comment.index, name: null };
+  });
   const files = paper?.files ?? [];
   const listed = files.flatMap((entry) => (entry.path === path
     ? mine // the server only knows the saved text of the open file
-    : entry.comments.map((comment) => ({ file: entry.path, line: comment.line, text: comment.text, comment: comment.comment, index: null, name: entry.name }))));
+    : entry.comments.map((comment) => ({ file: entry.path, line: comment.line, to: comment.lastLine, text: comment.text, comment: comment.comment, index: null, name: entry.name }))));
   return files.some((entry) => entry.path === path) ? listed : [...mine, ...listed];
 }
 
-/** Names a source line: what its place in the PDF is kept under. */
-export const lineKey = ({ file, line }) => `${file}:${line}`;
+/** Names the lines of a comment: what its place in the PDF is kept under. */
+export const lineKey = ({ file, line, to }) => `${file}:${line}:${to}`;
 
 /**
  * The notes that can be drawn, each with its `place` in the PDF.
@@ -60,7 +64,8 @@ export function stackNotes(notes, gap) {
   return tops;
 }
 
-const signature = (note) => [note.file, note.line, note.text, note.comment, note.index, note.place.page, note.place.x, note.place.y, note.place.width, note.place.height].join('\u0000');
+const boxOf = (place) => [place.page, place.x, place.y, place.width, place.height];
+const signature = (note) => [note.file, note.line, note.text, note.comment, note.index, ...boxOf(note.place), ...(note.place.lines ?? []).flatMap(boxOf)].join('\u0000');
 
 /** Whether two lists of placed notes would be drawn the same. `before` is null when nothing was drawn yet. */
 export function sameNotes(before, after) {

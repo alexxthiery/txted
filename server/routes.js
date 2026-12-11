@@ -57,6 +57,7 @@ function numberParam(url, name, { integer = false } = {}) {
 }
 
 const MAX_PLACES = 5000;
+const MAX_STRETCH = 2000; // lines of one comment: each is a lookup
 const isVersion = (value) => value === null || typeof value === 'number';
 
 function checkSaveBody(body) {
@@ -177,8 +178,9 @@ export function createRoutes({ home, log, choosePath = chooseSavePath, latex = c
     'POST /api/latex/places': async (url, readBody) => {
       const body = await readBody();
       const ok = Array.isArray(body?.lines) && body.lines.length <= MAX_PLACES &&
-        body.lines.every((item) => typeof item?.file === 'string' && path.isAbsolute(item.file) && Number.isInteger(item.line) && item.line >= 1);
-      if (!ok) throw new InvalidInput(`request must be {lines: [{file: absolute path, line: whole number from 1}]}, at most ${MAX_PLACES} lines`);
+        body.lines.every((item) => typeof item?.file === 'string' && path.isAbsolute(item.file) && Number.isInteger(item.line) && item.line >= 1 &&
+          (item.to === undefined || (Number.isInteger(item.to) && item.to >= item.line && item.to - item.line <= MAX_STRETCH)));
+      if (!ok) throw new InvalidInput(`request must be {lines: [{file: absolute path, line: whole number from 1, to: optional last line of the stretch, at most ${MAX_STRETCH} lines further}]}, at most ${MAX_PLACES} lines`);
       return { places: await latex.places(texPath(url), body.lines) };
     },
     'GET /api/latex/to-source': async (url) => ({

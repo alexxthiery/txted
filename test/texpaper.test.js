@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { projectComments, projectStructure, commentSyntaxes, paperSyntax } from '../server/texpaper.js';
+import { projectComments, projectStructure, commentSyntaxes, paperSyntax, commentSpans } from '../server/texpaper.js';
 import { saveDraft } from '../server/drafts.js';
 import { saveConfig, defaultConfig } from '../server/config.js';
 import { InvalidInput } from '../server/errors.js';
@@ -32,10 +32,10 @@ test('the comments of a paper are listed for every file, in the order the paper 
   const listing = projectComments(tempDir(t), path.join(dir, 'chapters/a.tex'));
   assert.equal(listing.root, path.join(dir, 'main.tex'));
   assert.deepEqual(listing.files, [
-    { path: path.join(dir, 'main.tex'), name: 'main.tex', draft: false, comments: [{ line: 3, text: 'opening', comment: 'too long?' }] },
-    { path: path.join(dir, 'chapters/a.tex'), name: 'chapters/a.tex', draft: false, comments: [{ line: 3, text: 'claim', comment: 'cite' }] },
+    { path: path.join(dir, 'main.tex'), name: 'main.tex', draft: false, comments: [{ line: 3, text: 'opening', comment: 'too long?', lastLine: 3 }] },
+    { path: path.join(dir, 'chapters/a.tex'), name: 'chapters/a.tex', draft: false, comments: [{ line: 3, text: 'claim', comment: 'cite', lastLine: 3 }] },
     { path: path.join(dir, 'sections/a1.tex'), name: 'sections/a1.tex', draft: false, comments: [
-      { line: 3, text: '$\\frac{1}{2}$', comment: 'check the factor' }, { line: 3, text: 'again', comment: 'twice on a line' }] },
+      { line: 3, text: '$\\frac{1}{2}$', comment: 'check the factor', lastLine: 3 }, { line: 3, text: 'again', comment: 'twice on a line', lastLine: 3 }] },
     { path: path.join(dir, 'chapters/b.tex'), name: 'chapters/b.tex', draft: false, comments: [] },
   ]);
 });
@@ -49,7 +49,7 @@ test('a file with unsaved work is listed as the editor will show it, not as it i
   saveDraft(home, intro, { content: 'New line.\nOld \\cmt{text}{edited, unsaved} and \\cmt{more}{added}.\n', baseMtimeMs: fs.statSync(intro).mtimeMs });
   const [, listed] = projectComments(home, path.join(dir, 'main.tex')).files;
   assert.equal(listed.draft, true);
-  assert.deepEqual(listed.comments, [{ line: 2, text: 'text', comment: 'edited, unsaved' }, { line: 2, text: 'more', comment: 'added' }]);
+  assert.deepEqual(listed.comments, [{ line: 2, text: 'text', comment: 'edited, unsaved', lastLine: 2 }, { line: 2, text: 'more', comment: 'added', lastLine: 2 }]);
 });
 
 test('each file of the paper is read with its own syntax: its line, the default, then the settings', (t) => {
@@ -65,9 +65,9 @@ test('each file of the paper is read with its own syntax: its line, the default,
   config.syntax.tex = { ...config.syntax.tex, open: '\\todo{' };
   saveConfig(home, config);
   const [main, theirs, standard, broken] = projectComments(home, path.join(dir, 'main.tex')).files;
-  assert.deepEqual(main.comments, [{ line: 3, text: 'word', comment: 'fix' }]);
-  assert.deepEqual(theirs.comments, [{ line: 2, text: 'claim', comment: 'cite' }]);
-  assert.deepEqual(standard.comments, [{ line: 1, text: 'b', comment: 'c' }]);
+  assert.deepEqual(main.comments, [{ line: 3, text: 'word', comment: 'fix', lastLine: 3 }]);
+  assert.deepEqual(theirs.comments, [{ line: 2, text: 'claim', comment: 'cite', lastLine: 2 }]);
+  assert.deepEqual(standard.comments, [{ line: 1, text: 'b', comment: 'c', lastLine: 1 }]);
   assert.match(broken.problem, /Line 1 .*TEXT and COMMENT/);
   assert.deepEqual(commentSyntaxes([main, theirs, standard, broken].map((file) => file.path), config.syntax.tex).map((syntax) => syntax.open),
     ['\\todo{', '\\note{', '\\cmt{'], 'what the build must color: the setting first, then what the files use');
@@ -129,7 +129,7 @@ test('a paper has one syntax, that of its first file with comments, and a file w
   assert.equal(paperSyntax(path.join(dir, 'loose/alone.tex'), setting, home), null, 'a file in no paper: the setting decides');
   // Written by hand as the paper is, without a line: listed, and colored by the build.
   const hand = projectComments(home, path.join(dir, 'main.tex')).files[3];
-  assert.deepEqual(hand.comments, [{ line: 1, text: 'word', comment: 'no line above' }]);
+  assert.deepEqual(hand.comments, [{ line: 1, text: 'word', comment: 'no line above', lastLine: 1 }]);
   fs.writeFileSync(path.join(dir, 'sections/a.tex'), 'No comment left.\n');
   assert.equal(paperSyntax(path.join(dir, 'sections/b.tex'), setting, home), null, 'a paper without comments has no syntax yet');
   assert.deepEqual(projectComments(home, path.join(dir, 'main.tex')).files[3].comments, []);
@@ -157,4 +157,21 @@ test('a subfile follows the syntax of the paper it is a part of', (t) => {
   const setting = defaultConfig().syntax.tex;
   assert.equal(paperSyntax(path.join(dir, 'sections/b.tex'), setting)?.open, '\\note{');
   assert.equal(paperSyntax(path.join(dir, 'sections/orphan.tex'), setting), null, 'a main file that is not there decides nothing: TeX reports it');
+});
+
+test('commentSpans says which lines TeX records under another: those of a comment that runs over several', (t) => {
+  // TeX reads the text of \cmt{...}{...} as an argument, whole, and records all of it under the line the comment ends on.
+  const dir = tempDir(t);
+  const write = (name, text) => { fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true }); fs.writeFileSync(path.join(dir, name), text); };
+  write('main.tex', '\\documentclass{article}\n\\begin{document}\nOne \\cmt{a}{b} line.\n\\cmt{Two\nlines}{of\nit} here.\n\\input{part}\n\\end{document}\n');
+  write('part.tex', 'Text\n\n\\cmt{A\nB\nC}{d}\n');
+  const home = tempDir(t);
+  const spans = commentSpans(home, path.join(dir, 'part.tex'));
+  assert.deepEqual(spans.get(path.join(dir, 'main.tex')), [{ first: 4, last: 6 }], 'a comment on one line is recorded where it is');
+  assert.deepEqual(spans.get(path.join(dir, 'part.tex')), [{ first: 3, last: 5 }]);
+  // The paper lists, for each comment, the line it ends on: the notes beside the PDF ask for the whole stretch.
+  assert.deepEqual(projectComments(home, path.join(dir, 'main.tex')).files[0].comments.map((c) => [c.line, c.lastLine]), [[3, 3], [4, 6]]);
+  // The PDF was built from the files on disk: unsaved work in a draft is not in it.
+  saveDraft(home, path.join(dir, 'part.tex'), { content: 'Text\n', baseMtimeMs: 1 });
+  assert.deepEqual(commentSpans(home, path.join(dir, 'part.tex')).get(path.join(dir, 'part.tex')), [{ first: 3, last: 5 }]);
 });

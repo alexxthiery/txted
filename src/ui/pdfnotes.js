@@ -1,5 +1,5 @@
 // The comments of a paper, shown beside the pages of its PDF: one note per
-// comment, level with its line, and a band over that line. Drawn by txted on
+// comment, level with its line, and a band over each line of its text. Drawn by txted on
 // top of the picture, so a comment appears without building the PDF.
 // DOM only; what to show and how notes stack is notelayout.js.
 
@@ -40,8 +40,9 @@ export function createPdfNotes({ container, pdf, onOther }) {
   /**
    * Show these notes and no others.
    * @param {{file: string, line: number, text: string, comment: string, index: number|null, name: string|null,
-   *   place: {page: number, x: number, y: number, width: number, height: number}}[]} notes
-   *   `index`: which comment of the open file this is (a click on it is read by `noteIndexAt`); null for another file
+   *   place: {page: number, x: number, y: number, width: number, height: number, lines?: object[]}}[]} notes
+   *   `index`: which comment of the open file this is (a click on it is read by `noteIndexAt`); null for another file.
+   *   `place.lines`: the typeset lines of a comment that runs over several source lines, each a box like `place`
    */
   function show(notes) {
     if (sameNotes(drawn, notes)) return; // typing elsewhere in the document changes nothing here
@@ -52,21 +53,29 @@ export function createPdfNotes({ container, pdf, onOther }) {
       const box = pdf.pageBox(item.place.page);
       if (!box) continue;
       const percent = (value, of) => `${(value / of) * 100}%`;
-      const band = el('div', { className: 'pdf-note-band' });
-      Object.assign(band.style, {
-        left: percent(item.place.x, box.size.width), top: percent(item.place.y, box.size.height),
-        width: percent(item.place.width, box.size.width), height: percent(item.place.height, box.size.height),
+      // One band per typeset line, each on its own page: a paragraph may end on the next one.
+      const bands = (item.place.lines ?? [item.place]).flatMap((line) => {
+        const on = pdf.pageBox(line.page);
+        if (!on) return [];
+        const band = el('div', { className: 'pdf-note-band' });
+        Object.assign(band.style, {
+          left: percent(line.x, on.size.width), top: percent(line.y, on.size.height),
+          width: percent(line.width, on.size.width), height: percent(line.height, on.size.height),
+        });
+        on.element.append(band);
+        return [band];
       });
+      const light = (lit) => bands.forEach((band) => band.classList.toggle('lit', lit));
       const note = el('div', {
         className: `pdf-note${item.index === null ? ' elsewhere' : ''}`,
         title: item.index === null ? `In ${item.name}. Click to open it and edit this comment.` : 'Click to edit or remove this comment',
         onmousedown: (event) => event.preventDefault(), // the cursor stays in the source
-        onmouseenter: () => band.classList.add('lit'),
-        onmouseleave: () => band.classList.remove('lit'),
+        onmouseenter: () => light(true),
+        onmouseleave: () => light(false),
       }, el('div', { className: 'pdf-note-quote', textContent: item.text }), el('div', { className: 'pdf-note-body', textContent: item.comment }));
       if (item.index === null) note.addEventListener('click', (event) => { event.stopPropagation(); onOther(item.file, item.line - 1); });
       else note.dataset.index = String(item.index);
-      box.element.append(band, note);
+      box.element.append(note);
       placed.push({ page: box.element, note, share: item.place.y / box.size.height });
     }
     // The column appears or goes: the pages change size. What is being read stays in place.

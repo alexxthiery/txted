@@ -15,8 +15,8 @@ const NOTES_KEY = 'txted.pdf.notes'; // 'off' when the user hid the notes
  * @param {HTMLElement} options.container  the scrollable preview pane
  * @param {object} options.pdf             the pages (pdfpages.js)
  * @param {string} options.path            the open document
- * @param {() => {index: number, line: number, text: string, body: string}[]} options.getComments
- *   the comments of the open file as they are in the editor (line 0-based)
+ * @param {() => {index: number, line: number, lastLine: number, text: string, body: string}[]} options.getComments
+ *   the comments of the open file as they are in the editor (lines 0-based: where the text starts, where the comment ends)
  * @param {(line: number) => number} options.toSavedLine  line of the edited text -> line of the saved text
  * @param {(file: string, line: number) => void} options.onOther  a note of another file was clicked (line 0-based)
  * @returns {{toggle: HTMLElement, commentsChanged: () => void, pdfChanged: () => void}}
@@ -41,7 +41,9 @@ export function createPaperNotes({ container, pdf, path, getComments, toSavedLin
     if (unknown.length === 0 || asking) return;
     const asked = generation;
     asking = true;
-    const places = await api('POST', '/api/latex/places', { path }, { lines: unknown.map(({ file, line }) => ({ file, line })) })
+    // A comment on one line is marked on the first typeset line of that source line, which may be a whole
+    // paragraph; one that runs over several lines on every typeset line of them.
+    const places = await api('POST', '/api/latex/places', { path }, { lines: unknown.map(({ file, line, to }) => (to > line ? { file, line, to } : { file, line })) })
       .then((reply) => reply.places, () => null); // no answer: the build's own message says what is wrong
     asking = false;
     if (places && asked === generation) {

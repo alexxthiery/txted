@@ -28,26 +28,32 @@ function onOneLine(a, b) {
 }
 
 /**
- * Result of `synctex view` (source line -> PDF): the box of that line.
- * synctex gives one box per piece of the line it found, and the first may be a part of the typeset line only
- * (a fraction of a formula, before the line that holds it): the answer is the first box, widened by the
- * others on its typeset line. Where the source line runs on to a second typeset line, the first one is the place.
- * @returns {{page: number, x: number, y: number, width: number, height: number} | null}
+ * Result of `synctex view` (source line -> PDF): the typeset lines that source line is on, in the order given.
+ * The first is the place of the line; none when the line is not in the PDF.
+ * synctex gives one box per piece of the line it found, and a box may be a part of a typeset line only
+ * (a fraction of a formula, before the line that holds it): the boxes of one typeset line are joined.
+ * @returns {{page: number, x: number, y: number, width: number, height: number}[]}
  *   page 1-based; lengths in PDF points, measured from the top left of the page.
  */
-export function parseView(output) {
-  const [first, ...others] = records(output).map(boxOf);
-  if (!first) return null;
-  const line = [first, ...others.filter((box) => box && box.page === first.page && onOneLine(first, box))];
-  const x = Math.min(...line.map((box) => box.x));
-  const y = Math.min(...line.map((box) => box.y));
-  return {
-    page: first.page,
-    x,
-    y,
-    width: Math.max(...line.map((box) => box.x + box.width)) - x,
-    height: Math.max(...line.map((box) => box.y + box.height)) - y,
-  };
+export const parseViewLines = (output) => typesetLines(records(output).map(boxOf).filter(Boolean));
+
+/** Boxes joined per typeset line, in the order in which each line first comes. The boxes given are left as they are. */
+export function typesetLines(boxes) {
+  const lines = [];
+  for (const box of boxes) {
+    const line = lines.find((known) => known.page === box.page && onOneLine(known, box));
+    if (!line) {
+      lines.push({ ...box });
+      continue;
+    }
+    const right = Math.max(line.x + line.width, box.x + box.width);
+    const bottom = Math.max(line.y + line.height, box.y + box.height);
+    line.x = Math.min(line.x, box.x);
+    line.y = Math.min(line.y, box.y);
+    line.width = right - line.x;
+    line.height = bottom - line.y;
+  }
+  return lines;
 }
 
 /**

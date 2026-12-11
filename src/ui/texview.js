@@ -28,8 +28,8 @@ const DONE_SHOWN_MS = 4000;
  *   the text on disk and the text in the editor, to correct line numbers while there are unsaved edits
  * @param {(file: string, line: number, options?: {edit: boolean}) => void} context.jump
  *   go to a 0-based line of a file of the project; with `edit`, open the comment found there for editing
- * @param {() => {index: number, line: number, text: string, body: string}[]} context.getComments
- *   the comments of the open file as they are in the editor (line 0-based)
+ * @param {() => {index: number, line: number, lastLine: number, text: string, body: string}[]} context.getComments
+ *   the comments of the open file as they are in the editor (lines 0-based: where the text starts, where the comment ends)
  */
 export function createTexView(container, { path, getDocs, jump, getComments }) {
   container.classList.add('pdf');

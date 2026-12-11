@@ -485,7 +485,7 @@ test('the comments of a whole LaTeX paper are served, and only for LaTeX files',
 
   const listed = await call('GET', '/api/latex/comments', { query: { path: main } });
   assert.equal(listed.status, 200);
-  assert.deepEqual(listed.json.files.map((file) => [file.name, file.comments]), [['main.tex', []], ['part.tex', [{ line: 1, text: 'claim', comment: 'cite' }]]]);
+  assert.deepEqual(listed.json.files.map((file) => [file.name, file.comments]), [['main.tex', []], ['part.tex', [{ line: 1, text: 'claim', comment: 'cite', lastLine: 1 }]]]);
   assert.equal((await call('GET', '/api/latex/comments', { query: { path: path.join(docs, 'notes.md') } })).status, 400);
   assert.equal((await call('GET', '/api/latex/comments', { query: { path: main }, headers: {} })).status, 403);
 
@@ -506,12 +506,12 @@ test('the comments of a whole LaTeX paper are served, and only for LaTeX files',
 test('many lines are located in one request, and a malformed list is refused before TeX is asked', async (t) => {
   const { call, docs, latex } = await startTestServer(t);
   const tex = path.join(docs, 'paper.tex');
-  const lines = [{ file: tex, line: 7 }, { file: path.join(docs, 'part.tex'), line: 2 }];
+  const lines = [{ file: tex, line: 7, to: 9 }, { file: path.join(docs, 'part.tex'), line: 2 }];
   const located = await call('POST', '/api/latex/places', { query: { path: tex }, body: { lines } });
   assert.deepEqual([located.status, located.json], [200, { places: [{ page: 7, x: 0, y: 0, width: 1, height: 1 }, null] }]);
   assert.deepEqual(latex.calls, [['places', tex, lines]]);
 
-  const bad = [{}, { lines: 'all' }, { lines: [{ file: 'relative.tex', line: 1 }] }, { lines: [{ file: tex, line: 0 }] }, { lines: [{ file: tex, line: 1.5 }] }, { lines: [{ file: tex }] },
+  const bad = [{}, { lines: 'all' }, { lines: [{ file: 'relative.tex', line: 1 }] }, { lines: [{ file: tex, line: 0 }] }, { lines: [{ file: tex, line: 1.5 }] }, { lines: [{ file: tex }] }, { lines: [{ file: tex, line: 4, to: 3 }] }, { lines: [{ file: tex, line: 4, to: 'end' }] },
     { lines: Array.from({ length: 5001 }, () => ({ file: tex, line: 1 })) }];
   for (const body of bad) {
     const refused = await call('POST', '/api/latex/places', { query: { path: tex }, body });
