@@ -115,18 +115,29 @@ The editor is stricter when it writes a comment than when it reads one; follow t
 4. LaTeX only: `TEXT` holds an even number of `$`, so that the macro does not start in text and end inside math.
 5. LaTeX only: when `TEXT` starts with a command name, its backslash is part of `TEXT`: `\cmt{\alpha}{...}`, never `\\cmt{alpha}{...}`.
 
-## LaTeX preamble
+## LaTeX: the definition of the macro
 
-A `.tex` file with comments compiles once the macro is defined.
-This definition prints the text and drops the comment:
+TeX stops at a macro that nothing defines, so a `.tex` file with comments builds only where `\cmt` is defined.
+The preview of txted defines it itself.
+For every other build of the paper (a terminal, Overleaf, a script), a file with comments carries this line, unless the macro is defined already:
 
 ```latex
-\newcommand{\cmt}[2]{#1}
+\providecommand{\cmt}[2]{#1}% txted: the paper builds with comments in it
 ```
 
-A paper written with another macro defines that one instead, for example `\newcommand{\note}[2]{#1}`.
-One definition serves the whole paper, since txted writes the first comment of a file as the other files of the paper are written.
-A paper whose files use two macros, after one of them was rewritten from the Settings panel, needs both definitions.
+It prints the text and drops the comment.
+`\providecommand` leaves a definition of the paper's own in place, so a paper may define the macro as it likes, for example to print the comments in the margin.
+
+txted keeps the line itself:
+
+- it adds the line when it writes or changes a comment in a file, if neither that file nor another file of the paper defines the macro (with `\newcommand`, `\providecommand`, `\def`, `\NewDocumentCommand` or their kin);
+- in a file that has `\begin{document}` the line comes right after it, since the preamble of a subfile is not read when the paper is built from its main file; in any other file it comes at the top, after the leading `%` lines and the syntax line;
+- it removes the line with the last comment of the file; a definition without the words `% txted` after it was written by the authors and is never touched;
+- a file written with another macro gets the line for that one (`\providecommand{\note}[2]{#1}% txted: ...`), and rewriting the comments of a file from the Settings panel rewrites the line with them;
+- a syntax that is not a macro of two arguments has nothing to define and gets no line.
+
+When you write comments by hand or from a program: add the line with the first comment of a file, if the paper does not define the macro, and remove it with the last.
+A paper may instead define the macro once in its preamble, with `\newcommand{\cmt}[2]{#1}`: txted then writes no line into its files.
 
 ## Listing the comments of a file
 
@@ -161,6 +172,8 @@ When the comment asks for a change, that is the corrected text; when it needs no
   txted accepts and displays such comments; `txted comments <file>` lists them.
 - A tool that marks a block as taken by writing an identifier after the opening, as in `{{#abc123 TEXT [[...]]}}`, changes the text: txted shows `#abc123` as part of the text until the block is cleaned up.
 - In LaTeX the commented text is the argument of a macro, and some text cannot be one: a selection that holds `\verb` or a `verbatim` environment, or that starts inside a `%` line comment, gives a file that does not compile, even though the comment itself is well formed. A selection that starts in the text and ends inside a formula, a list or a cell of a table does compile with the definition above, and is rarely what was meant.
+- txted looks for a definition of the macro in the `.tex` files of the paper, not in its class and style files: a paper that defines the macro there gets the line too, which changes nothing in what it prints.
+- A file that already has comments and no definition, written by hand or before txted wrote the line, gets the line the next time txted writes or changes a comment in it, not when it is opened.
 - Changing the delimiters in the settings does not convert comments already written in files: each file keeps its own until it is rewritten from the Settings panel, one file at a time.
 - A file written by hand in a non-default syntax, without the line, is read only on a machine set to that syntax, or as a file of a paper whose syntax it is. txted adds the line the first time it writes a comment to such a file, and when the setting of the machine changes while the file is open.
 - A folder of Markdown files is not a project: a file without comments gets its first one in the syntax of the machine, whatever the files next to it use.

@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { createLatex, buildFolder, findTool, searchPath } from '../server/latex.js';
+import { definitionInsertion } from '../src/text/commentmacro.js';
 import { tempDir } from './helpers.js';
 
 const MAIN = '\\documentclass{article}\n\\begin{document}\n';
@@ -493,6 +495,23 @@ test('a real build: the note of a comment on a paragraph is placed on that parag
   const [before, note, after] = await latex.places(main, [{ file: main, line: 3 }, { file: main, line: 5, to: 8 }, { file: main, line: 10 }]);
   assert.ok(note.lines.length >= 3, `the paragraph is on ${note.lines.length} typeset lines`);
   assert.ok(before.y < note.y && note.lines.every((line) => line.y > before.y && line.y < after.y), JSON.stringify({ before, note, after }));
+});
+
+test('a real build: with the definition txted writes, a paper with comments builds outside txted', { skip: !HAS_TEX && 'needs latexmk and synctex' }, (t) => {
+  // The author's own build (a terminal, Overleaf) knows nothing of txted: without a definition it stops
+  // at the first comment with "Undefined control sequence".
+  const commented = 'Some \\cmt{commented words}{why} and $a + \\cmt{b}{sign}$.\n';
+  const defined = (text) => { const { from, insert } = definitionInsertion(text, 'cmt'); return text.slice(0, from) + insert + text.slice(from); };
+  const builds = (files) => spawnSync(findTool('latexmk', searchPath()), ['-pdf', '-interaction=nonstopmode', '-halt-on-error', 'main.tex'],
+    { cwd: project(t, files), env: { ...process.env, PATH: searchPath() }, encoding: 'utf8' }).status === 0;
+  const main = `${MAIN}${commented}\\end{document}\n`;
+  assert.equal(builds({ 'main.tex': main }), false, 'the fault this is about');
+  assert.equal(builds({ 'main.tex': defined(main) }), true, 'a document: the line after \\begin{document}');
+  const reads = `${MAIN}Main.\n\\input{sections/one}\n\\end{document}\n`;
+  assert.equal(builds({ 'main.tex': reads, 'sections/one.tex': defined(`% !TEX root = ../main.tex\n\\section{One}\n${commented}`) }), true, 'a chapter: the line at its top');
+  // A paper that defines the macro where txted does not look: the line must leave that definition alone, and not clash with it.
+  const styled = `\\documentclass{article}\n\\usepackage{own}\n\\begin{document}\n${commented}\\end{document}\n`;
+  assert.equal(builds({ 'main.tex': defined(styled), 'own.sty': '\\newcommand{\\cmt}[2]{\\textbf{#1}}\n' }), true, 'a style file of the paper has a \\newcommand for it');
 });
 
 test('a real build: a comment builds in the preview wherever it builds with the paper\'s own definition', { skip: !HAS_TEX && 'needs latexmk and synctex' }, async (t) => {

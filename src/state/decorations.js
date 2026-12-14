@@ -14,8 +14,9 @@ import { Decoration, EditorView, WidgetType } from '@codemirror/view';
 import { readComments, sameSyntax } from '../text/filesyntax.js';
 
 /**
- * @typedef {{syntax: import('../text/comments.js').Syntax, color: string, type: 'md'|'tex', paper?: import('../text/comments.js').Syntax|null}} Settings
- *   `syntax` is the one set on this machine; `paper` the one of the paper the file belongs to, if any
+ * @typedef {{syntax: import('../text/comments.js').Syntax, color: string, type: 'md'|'tex', paper?: import('../text/comments.js').Syntax|null, defined?: string[]}} Settings
+ *   `syntax` is the one set on this machine; `paper` the one of the paper the file belongs to, if any;
+ *   `defined` the commands that the other files of that paper define (see ../text/commentmacro.js)
  */
 
 /** Replace the comment settings (delimiters of this machine, color) of an editor. */

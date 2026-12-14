@@ -59,6 +59,7 @@ docker run --rm --ipc=host -v /tmp/txted-linux:/app -w /app mcr.microsoft.com/pl
 | `pdf-note-span` | the note of a comment over several source lines marks all of its text in the PDF, built or just typed (needs TeX) |
 | `latex-engine` | a paper that loads fonts by name is typeset with LuaLaTeX without saying so (needs TeX) |
 | `paper-comments`, `paper-outline` | the panels of a LaTeX paper made of several files |
+| `comment-macro` | a LaTeX file gets the definition of its comment macro with its first comment and loses it with its last; not when the paper defines the macro |
 | `paper-syntax` | a paper keeps one way of writing comments: the first comment of a file follows the paper, not the delimiters of this machine; the authors' own build still passes (that part needs TeX) |
 
 `screenshots.mjs` is not a check either: it takes the pictures of the main `README.md` from the sample paper in `docs/sample/` and writes them to `docs/images/`.

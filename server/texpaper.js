@@ -16,7 +16,7 @@ import { InvalidInput } from './errors.js';
 import { commentList } from '../src/text/comments.js';
 import { readComments, sharedSyntax, sameSyntax } from '../src/text/filesyntax.js';
 import { outline } from '../src/text/outline.js';
-import { includesOf, subfileMain } from '../src/text/texproject.js';
+import { includesOf, subfileMain, definedCommands } from '../src/text/texproject.js';
 
 /**
  * The LaTeX source files among `files` (see findProject), each with its text, in the order the paper reads.
@@ -112,18 +112,35 @@ export function commentSpans(home, filePath) {
  * @param {string|null} [home]  state directory: with it, unsaved work counts, as in the editor; without, only what is on disk
  */
 export function paperSyntax(filePath, setting, home = null) {
-  let project;
+  const project = paperOf(filePath);
+  return project && sharedSyntax(sourcesOf(project.files, home).map((source) => source.text), 'tex', setting);
+}
+
+/** The paper that `filePath` belongs to (see findProject), or null for a file in no paper. */
+function paperOf(filePath) {
   try {
-    project = findProject(filePath);
+    const project = findProject(filePath);
     // A subfile is a document of its own, with the preamble of the main file it names: that paper decides.
     const main = subfileMain(readDocument(project.root).content);
     const named = main && path.resolve(path.dirname(project.root), main);
-    if (named && fs.existsSync(named)) project = findProject(named); // a main file that is not there: TeX reports it
+    return named && fs.existsSync(named) ? findProject(named) : project; // a main file that is not there: TeX reports it
   } catch (error) {
     if (!(error instanceof InvalidInput)) throw error;
-    return null; // a file in no paper
+    return null;
   }
-  return sharedSyntax(sourcesOf(project.files, home).map((source) => source.text), 'tex', setting);
+}
+
+/**
+ * The commands that the other files of the paper of `filePath` define, without backslash, sorted: a file
+ * whose comment macro is among them needs no definition of its own (src/text/commentmacro.js).
+ * Empty for a file in no paper. Unsaved work counts, as in the editor.
+ * @returns {string[]}
+ */
+export function paperCommands(filePath, home) {
+  const project = paperOf(filePath);
+  if (!project) return [];
+  const others = sourcesOf(project.files, home).filter((source) => source.path !== filePath);
+  return [...new Set(others.flatMap((source) => [...definedCommands(source.text)]))].sort();
 }
 
 /**

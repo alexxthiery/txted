@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { includesOf, externalsOf, magicRoot, magicProgram, writtenFor, isRootDocument, subfileMain, pretexFor } from '../src/text/texproject.js';
+import { includesOf, externalsOf, magicRoot, magicProgram, writtenFor, isRootDocument, subfileMain, pretexFor, definedCommands } from '../src/text/texproject.js';
 import { TEX } from './helpers.js';
 
 test('includesOf lists the files a LaTeX text pulls in, with the extension TeX would add', () => {
@@ -107,6 +107,15 @@ test('pretexFor adds nothing when the comment syntax is not a two-argument macro
   assert.equal(pretexFor({ open: '<<', mid: '|', close: '>>', balanced: true }, '#d9a400'), '');
   assert.equal(pretexFor({ open: '\\note{', mid: '}[', close: ']', balanced: true }, '#d9a400'), '');
   assert.match(pretexFor({ open: '\\todo{', mid: '}{', close: '}', balanced: true }, '#3B82F6'), /\{0\.231,0\.510,0\.965\}.*\\DeclareRobustCommand\{\\todo\}\[2\]/);
+});
+
+test('definedCommands lists what a LaTeX text defines, however it is defined', () => {
+  // A comment macro among these needs no definition from txted.
+  const text = ['\\newcommand{\\R}{\\mathbb{R}}', '\\newcommand*\\E{\\mathbb{E}}', '\\renewcommand{\\vec}[1]{\\mathbf{#1}}', '\\providecommand{\\cmt}[2]{#1}',
+    '\\DeclareRobustCommand{\\strong}[1]{\\textbf{#1}}', '\\NewDocumentCommand{\\note}{mm}{#1}', '\\def\\a{\\b}', '\\gdef\\g{}', '\\let\\old\\new',
+    '% \\newcommand{\\hidden}{}', 'Text with \\used and 50\\% \\newcommand{\\after}{}'].join('\n');
+  assert.deepEqual([...definedCommands(text)].sort(), ['E', 'R', 'a', 'after', 'cmt', 'g', 'note', 'old', 'strong', 'vec']);
+  assert.deepEqual([...definedCommands('No definition here.')], []);
 });
 
 test('subfileMain names the main file a subfile takes its preamble from', () => {

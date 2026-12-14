@@ -103,7 +103,7 @@ await page.evaluate(() => { const { view } = window.txted; const a = '\\frac{a}{
 await page.keyboard.press(`${MOD}+k`);
 await page.keyboard.type('check the sign');
 await page.keyboard.press('Enter');
-check('latex comment has no tag either', (await docText()) === 'We have $x = \\cmt{\\frac{a}{\\sqrt{b}}}{check the sign}$ here.\n', await docText());
+check('latex comment has no tag either, and comes with the definition of its macro', (await docText()) === '\\providecommand{\\cmt}[2]{#1}% txted: the paper builds with comments in it\nWe have $x = \\cmt{\\frac{a}{\\sqrt{b}}}{check the sign}$ here.\n', await docText());
 check('no console or page errors (latex)', errors.length === 0, errors.join(' | '));
 await browser.close();
 txted('--stop');

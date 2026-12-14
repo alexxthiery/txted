@@ -11,6 +11,17 @@ const KIND = { input: 'input', subfile: 'input', include: 'include', bibliograph
 /** The text without TeX comments: from a % that is not escaped to the end of the line. */
 const withoutComments = (text) => text.replace(/(?<!\\)((?:\\\\)*)%.*$/gm, '$1');
 
+// \newcommand{\name}, \newcommand\name, \def\name, \let\name, \NewDocumentCommand{\name}, and their kin.
+const DEFINITION = /\\(?:(?:re)?newcommand|providecommand|DeclareRobustCommand|(?:New|Renew|Provide|Declare)(?:Expandable)?DocumentCommand|[egx]?def|let)\*?\s*\{?\s*\\([A-Za-z@]+)/g;
+
+/**
+ * The commands a LaTeX text defines, without their backslash.
+ * @returns {Set<string>}
+ */
+export function definedCommands(text) {
+  return new Set([...withoutComments(text).matchAll(DEFINITION)].map((match) => match[1]));
+}
+
 /** `name` with the extension TeX would add when it has none. */
 function withExtension(name, extension) {
   const last = name.slice(name.lastIndexOf('/') + 1);

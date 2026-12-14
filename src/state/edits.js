@@ -9,10 +9,13 @@
 // Comments are written in the syntax of the file (commentField.syntax). A file
 // in another syntax than the default gets the line that says so with its first
 // comment, and loses it with its last: both in the same undo step.
+// So does a LaTeX file whose comment macro nothing defines get the line that
+// defines it (../text/commentmacro.js): the paper builds with the comment in it.
 
 import { isolateHistory } from '@codemirror/commands';
 import { commentProblem, formatComment } from '../text/comments.js';
 import { needsLine, lineInsertion, lineRemoval, conversion, syntaxExample, sameSyntax } from '../text/filesyntax.js';
+import { macroName, needsDefinition, definitionInsertion, definitionRemoval, definitionConversion } from '../text/commentmacro.js';
 import { commentField } from './decorations.js';
 
 // A target or comment was taken from an earlier document (for example the
@@ -29,6 +32,23 @@ const isCurrent = (state, comment) => state.field(commentField).comments.include
 function declaration(state) {
   const file = state.field(commentField);
   return needsLine(file, file.settings.type) ? [lineInsertion(state.doc.toString(), file.settings.type, file.syntax)] : [];
+}
+
+/**
+ * The change that makes a LaTeX file define its comment macro, when nothing does, for an edit of `range`:
+ * {changes} with none or one, or {problem} when the line would land inside the range.
+ */
+function definition(state, range) {
+  const file = state.field(commentField);
+  if (file.settings.type !== 'tex') return { changes: [] };
+  const text = state.doc.toString();
+  if (!needsDefinition(text, file.syntax, file.settings.defined)) return { changes: [] };
+  const name = macroName(file.syntax);
+  const change = definitionInsertion(text, name);
+  if (change.from > range.from && change.from < range.to) {
+    return { problem: `The selection runs over the place where \\${name} gets defined (the top of the file, or \\begin{document}). Select text below it.` };
+  }
+  return { changes: [change] };
 }
 
 /** The comment that contains the whole main selection (or the cursor), if any. */
@@ -85,7 +105,9 @@ export function addComment(state, target, body) {
   const text = state.sliceDoc(from, to);
   const problem = commentProblem(text, body, syntax);
   if (problem) return { problem };
-  const changes = state.changes([...declaration(state), { from, to, insert: formatComment(text, body, syntax) }]);
+  const defined = definition(state, { from, to });
+  if (defined.problem) return defined;
+  const changes = state.changes([...declaration(state), ...defined.changes, { from, to, insert: formatComment(text, body, syntax) }]);
   return {
     spec: {
       changes,
@@ -106,9 +128,11 @@ export function changeComment(state, comment, body) {
   // Only the new comment needs checking; hand-written text may have spaces at its edges.
   const problem = commentProblem(comment.text.trim() || 'text', body, syntax);
   if (problem) return { problem };
+  const defined = definition(state, { from: comment.commentFrom, to: comment.commentTo });
+  if (defined.problem) return defined;
   return {
     spec: {
-      changes: [...declaration(state), { from: comment.commentFrom, to: comment.commentTo, insert: body.trim() }],
+      changes: [...declaration(state), ...defined.changes, { from: comment.commentFrom, to: comment.commentTo, insert: body.trim() }],
       userEvent: 'input.comment',
       annotations: ownUndoStep(),
     },
@@ -122,10 +146,11 @@ export function changeComment(state, comment, body) {
 export function removeComment(state, comment) {
   if (!isCurrent(state, comment)) return { problem: DOCUMENT_CHANGED };
   const text = state.sliceDoc(comment.textFrom, comment.textTo);
-  const { comments, line } = state.field(commentField);
-  // A file without comments has no syntax to say.
+  const { comments, line, syntax } = state.field(commentField);
+  // A file without comments has no syntax to say, and no macro to define.
   const lineGoes = comments.length === 1 && line ? [lineRemoval(state.doc.toString(), line)] : [];
-  const changes = state.changes([...lineGoes, { from: comment.from, to: comment.to, insert: text }]);
+  const definitionGoes = comments.length === 1 ? definitionRemoval(state.doc.toString(), syntax).filter((gone) => gone.to <= comment.from || gone.from >= comment.to) : [];
+  const changes = state.changes([...lineGoes, ...definitionGoes, { from: comment.from, to: comment.to, insert: text }]);
   return {
     spec: {
       changes,
@@ -159,7 +184,8 @@ export function useSyntax(state, target) {
   const result = conversion(state.doc.toString(), file.settings.type, file, target);
   if (result.problem) return result;
   if (result.changes.length === 0) return { problem: 'This file has no comments to rewrite.' };
-  return { spec: { changes: result.changes, userEvent: 'input.comment', annotations: ownUndoStep() } };
+  const defined = file.settings.type === 'tex' ? definitionConversion(state.doc.toString(), file.syntax, target, file.settings.defined) : [];
+  return { spec: { changes: [...result.changes, ...defined], userEvent: 'input.comment', annotations: ownUndoStep() } };
 }
 
 /**

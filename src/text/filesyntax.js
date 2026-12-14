@@ -140,6 +140,16 @@ export function sharedSyntax(texts, type, setting) {
 /** Whether a file read as `read` must say its syntax and does not: it has none of the default kind and no line. */
 export const needsLine = (read, type) => read.line === null && !sameSyntax(read.syntax, DEFAULT_SYNTAX[type]);
 
+/** Where the leading comment lines of a LaTeX text end: what txted adds at the top of a file goes there. */
+export function texTop(text) {
+  let from = 0;
+  while (text[from] === '%') {
+    const end = text.indexOf('\n', from);
+    from = end === -1 ? text.length : end + 1;
+  }
+  return from;
+}
+
 /**
  * The change that adds the syntax line: at the top, after what must stay first
  * (the front matter of a Markdown file, the leading comment lines of a LaTeX
@@ -147,15 +157,7 @@ export const needsLine = (read, type) => read.line === null && !sameSyntax(read.
  * @returns {{from: number, insert: string}}
  */
 export function lineInsertion(text, type, syntax) {
-  let from = 0;
-  if (type === 'tex') {
-    while (text[from] === '%') {
-      const end = text.indexOf('\n', from);
-      from = end === -1 ? text.length : end + 1;
-    }
-  } else {
-    from = /^---[ \t]*\n[\s\S]*?\n(?:---|\.\.\.)[ \t]*(?:\n|$)/.exec(text)?.[0].length ?? 0;
-  }
+  const from = type === 'tex' ? texTop(text) : /^---[ \t]*\n[\s\S]*?\n(?:---|\.\.\.)[ \t]*(?:\n|$)/.exec(text)?.[0].length ?? 0;
   const newLine = from > 0 && text[from - 1] !== '\n' ? '\n' : '';
   return { from, insert: `${newLine}${syntaxLine(syntax, type)}\n` };
 }

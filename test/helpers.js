@@ -20,9 +20,10 @@ export const TEX = { open: '\\cmt{', mid: '}{', close: '}', balanced: true };
 /**
  * Editor state from marked text: "¦" is the cursor, "‹...›" the selection.
  * Example: editorState('The ‹estimator› is biased.')
- * `syntax` is the setting of the machine, `type` the file type, `paper` the syntax of the paper the file is in.
+ * `syntax` is the setting of the machine, `type` the file type, `paper` the syntax of the paper the file is in,
+ * `defined` the commands that the other files of that paper define.
  */
-export function editorState(marked, syntax = MD, type = syntax.balanced ? 'tex' : 'md', paper = null) {
+export function editorState(marked, syntax = MD, type = syntax.balanced ? 'tex' : 'md', paper = null, defined = []) {
   const cursor = marked.indexOf('¦');
   const start = marked.indexOf('‹');
   const doc = marked.replace(/[¦‹›]/g, '');
@@ -32,7 +33,7 @@ export function editorState(marked, syntax = MD, type = syntax.balanced ? 'tex' 
   return EditorState.create({
     doc,
     selection,
-    extensions: [commentExtension({ syntax, color: '#d9a400', type, paper }), history()],
+    extensions: [commentExtension({ syntax, color: '#d9a400', type, paper, defined }), history()],
   });
 }
 

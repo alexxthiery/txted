@@ -16,7 +16,7 @@ server/                 the local server; Node built-ins only
   routes.js             what each API route does
   picker.js             system "Save as" dialog (macOS)
   texroot.js            which file is the main LaTeX document of a file; what that document includes, and which documents it reads labels from
-  texpaper.js           a LaTeX paper as a whole: comments and structure of every file, drafts included (Comments and Outline panels); the comment syntax of the paper; the lines of its comments that run over several
+  texpaper.js           a LaTeX paper as a whole: comments and structure of every file, drafts included (Comments and Outline panels); the comment syntax of the paper; the commands it defines; the lines of its comments that run over several
   latex.js              LaTeX builds (latexmk) into <home>/build/, their errors, source <-> PDF lookups (synctex)
   errors.js             InvalidInput (400) and ConflictError (409)
   log.js                JSON-lines logger
@@ -25,6 +25,7 @@ src/                    the browser page, bundled by esbuild into dist/; one fol
   text/                 plain text in, plain data out; no editor, no page (the server and the CLI import these)
     comments.js         parse, list, format, validate comments (shared with the CLI)
     filesyntax.js       which comment syntax a file uses: its syntax line, the default, that of its paper, or the setting; adding, removing, rewriting
+    commentmacro.js     the line by which a LaTeX file defines its comment macro: when it is needed, where it goes, removing, rewriting
     filetypes.js        file extension -> file type (shared with the CLI)
     textdiff.js         smallest replacement between two texts; where the lines of one are in the other
     locate.js           rendered block <-> source line, which blocks to redraw, placeholder height
@@ -36,7 +37,7 @@ src/                    the browser page, bundled by esbuild into dist/; one fol
     outline.js          headings of a Markdown or LaTeX document; the outline of a paper made of several files
     paths.js            path comparisons, sort orders and relative dates for the file tree
     links.js            where a link or a picture address written in a document leads
-    texproject.js       \input/\include/\externaldocument of a LaTeX text, "% !TEX" lines, the engine a text is written for, TeX code that colors comments
+    texproject.js       \input/\include/\externaldocument of a LaTeX text, "% !TEX" lines, the engine a text is written for, the commands it defines, TeX code that colors comments
     texlog.js           errors in a TeX log; the changed files that made latexmk build
     synctex.js          answers of the synctex command
     notelayout.js       which comments to show as notes beside a PDF and where, how notes stack, whether a redraw is needed
@@ -127,7 +128,7 @@ Put new logic in the lowest layer that can hold it: that is what makes it testab
 | `GET /open?path&token` | exchange token for cookie, redirect to the editor |
 | `GET /api/health` | liveness and pid (no cookie needed) |
 | every route | refused when the browser marks the request as coming from another page (`Origin`, `Sec-Fetch-Site`) or the `Host` is foreign |
-| `GET /api/file?path` | document text, line ending, mtime, its draft if any, and the comment syntax of its LaTeX paper if it is in one; snapshots the disk state |
+| `GET /api/file?path` | document text, line ending, mtime, its draft if any, and for a file of a LaTeX paper the comment syntax of the paper and the commands its other files define; snapshots the disk state |
 | `PUT /api/file?path` | save; 409 if the file changed on disk; removes the draft; bodies must be `application/json` |
 | `GET /api/stat?path` | mtime only |
 | `POST /api/choose-save-path` | open the system save dialog, return the chosen path |

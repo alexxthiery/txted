@@ -352,7 +352,7 @@ test('a file that does not exist yet opens empty, has no modification time and n
   assert.equal(fs.existsSync(file), false);
   // A LaTeX file is looked for in the papers around it: one that is not written yet is in none.
   const tex = await call('GET', '/api/file', { query: { path: path.join(docs, 'not yet.tex') } });
-  assert.deepEqual([tex.status, tex.json.isNew, tex.json.paperSyntax], [200, true, null]);
+  assert.deepEqual([tex.status, tex.json.isNew, tex.json.paperSyntax, tex.json.paperCommands], [200, true, null, []]);
 });
 
 test('a folder that cannot be listed does not keep a LaTeX file below it from opening', { skip: IS_ROOT && 'root lists any folder' }, async (t) => {
@@ -494,9 +494,15 @@ test('the comments of a whole LaTeX paper are served, and only for LaTeX files',
   fs.writeFileSync(empty, 'Nothing yet.\n');
   fs.writeFileSync(main, '\\documentclass{article}\n\\input{part}\\input{empty}\n');
   assert.deepEqual((await call('GET', '/api/file', { query: { path: empty } })).json.paperSyntax, defaultConfig().syntax.tex);
+  // And with what the rest of the paper defines: a comment macro among it needs no definition in this file.
+  fs.writeFileSync(main, '\\documentclass{article}\\newcommand{\\cmt}[2]{#1}\n\\input{part}\\input{empty}\n');
+  assert.deepEqual((await call('GET', '/api/file', { query: { path: empty } })).json.paperCommands, ['cmt']);
   fs.writeFileSync(path.join(docs, 'alone.tex'), 'In no paper.\n');
   fs.writeFileSync(path.join(docs, 'notes.md'), 'A {{ word [[note]] }}.\n');
-  for (const name of ['alone.tex', 'notes.md']) assert.equal((await call('GET', '/api/file', { query: { path: path.join(docs, name) } })).json.paperSyntax, null, name);
+  for (const name of ['alone.tex', 'notes.md']) {
+    const { paperSyntax, paperCommands } = (await call('GET', '/api/file', { query: { path: path.join(docs, name) } })).json;
+    assert.deepEqual([paperSyntax, paperCommands], [null, []], name);
+  }
 
   const structure = await call('GET', '/api/latex/outline', { query: { path: part } });
   assert.deepEqual(structure.json.files.map((file) => [file.name, file.includes]), [['main.tex', [{ path: part, line: 1 }, { path: empty, line: 1 }]], ['part.tex', []], ['empty.tex', []]]);

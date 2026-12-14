@@ -13,7 +13,7 @@ import { InvalidInput } from './errors.js';
 import { chooseSavePath } from './picker.js';
 import { fileType } from '../src/text/filetypes.js';
 import { createLatex } from './latex.js';
-import { projectComments, projectStructure, paperSyntax } from './texpaper.js';
+import { projectComments, projectStructure, paperSyntax, paperCommands } from './texpaper.js';
 import { viewFile } from './viewfile.js';
 
 /** The absolute path in the `path` query parameter. */
@@ -77,18 +77,22 @@ function checkSaveBody(body) {
 export function createRoutes({ home, log, choosePath = chooseSavePath, latex = createLatex({ home, log }) }) {
   const historyDir = path.join(home, 'history');
 
-  /** The comment syntax of the paper a LaTeX file belongs to, or null (see paperSyntax). */
-  function syntaxOfPaper(filePath) {
-    if (fileType(filePath) !== 'tex') return null;
+  /** What `read` finds in the paper a LaTeX file belongs to; `none` for another file, or when the paper cannot be read. */
+  function ofPaper(filePath, event, none, read) {
+    if (fileType(filePath) !== 'tex') return none;
     try {
-      return paperSyntax(filePath, loadConfig(home).syntax.tex, home);
+      return read();
     } catch (error) {
       if (!error.syscall) throw error; // not a refusal of the file system: a fault of ours
       // A folder around the file that cannot be read must not keep the file from opening.
-      log.error('paper-syntax', { path: filePath, code: error.code, message: error.message });
-      return null;
+      log.error(event, { path: filePath, code: error.code, message: error.message });
+      return none;
     }
   }
+  /** The comment syntax of the paper a LaTeX file belongs to, or null (see paperSyntax). */
+  const syntaxOfPaper = (filePath) => ofPaper(filePath, 'paper-syntax', null, () => paperSyntax(filePath, loadConfig(home).syntax.tex, home));
+  /** The commands that the other files of its paper define (see paperCommands). */
+  const commandsOfPaper = (filePath) => ofPaper(filePath, 'paper-commands', [], () => paperCommands(filePath, home));
 
   return {
     'GET /api/file': (url) => {
@@ -99,7 +103,8 @@ export function createRoutes({ home, log, choosePath = chooseSavePath, latex = c
       log.info('open', { path: filePath, bytes: Buffer.byteLength(diskText), snapshot: snapshotId });
       // `draft`: unsaved text kept from an earlier session, for the page to offer back.
       // `paperSyntax`: how the first comment of this file is written when it is a file of a paper that has comments.
-      return { path: filePath, type: fileType(filePath), ...doc, draft: readDraft(home, filePath), paperSyntax: syntaxOfPaper(filePath) };
+      // `paperCommands`: what the other files of that paper define: a comment macro among them needs no definition here.
+      return { path: filePath, type: fileType(filePath), ...doc, draft: readDraft(home, filePath), paperSyntax: syntaxOfPaper(filePath), paperCommands: commandsOfPaper(filePath) };
     },
     'GET /api/stat': (url) => ({ mtimeMs: mtimeOf(documentPath(url)) }),
     'PUT /api/file': async (url, readBody) => {

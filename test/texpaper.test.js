@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { projectComments, projectStructure, commentSyntaxes, paperSyntax, commentSpans } from '../server/texpaper.js';
+import { projectComments, projectStructure, commentSyntaxes, paperSyntax, commentSpans, paperCommands } from '../server/texpaper.js';
 import { saveDraft } from '../server/drafts.js';
 import { saveConfig, defaultConfig } from '../server/config.js';
 import { InvalidInput } from '../server/errors.js';
@@ -174,4 +174,23 @@ test('commentSpans says which lines TeX records under another: those of a commen
   // The PDF was built from the files on disk: unsaved work in a draft is not in it.
   saveDraft(home, path.join(dir, 'part.tex'), { content: 'Text\n', baseMtimeMs: 1 });
   assert.deepEqual(commentSpans(home, path.join(dir, 'part.tex')).get(path.join(dir, 'part.tex')), [{ first: 3, last: 5 }]);
+});
+
+test('paperCommands lists what the other files of the paper define', (t) => {
+  // A file whose comment macro the preamble defines gets no definition of its own.
+  const dir = tempDir(t);
+  const write = (name, text) => { fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true }); fs.writeFileSync(path.join(dir, name), text); };
+  write('main.tex', '\\documentclass{article}\n\\newcommand{\\cmt}[2]{#1}\n\\begin{document}\n\\input{a}\\input{b}\\subfile{sub}\n\\end{document}\n');
+  write('a.tex', '\\newcommand{\\R}{\\mathbb{R}}\nA.\n');
+  write('b.tex', '\\def\\mine{x}\nB.\n');
+  write('sub.tex', '\\documentclass[main]{subfiles}\n\\begin{document}\nSub.\n\\end{document}\n');
+  write('alone.tex', 'In no paper.\n');
+  const home = tempDir(t);
+  assert.deepEqual(paperCommands(path.join(dir, 'b.tex'), home), ['R', 'cmt'], 'not what the file itself defines: the page sees that in the text being edited');
+  assert.deepEqual(paperCommands(path.join(dir, 'main.tex'), home), ['R', 'mine']);
+  assert.deepEqual(paperCommands(path.join(dir, 'sub.tex'), home), ['R', 'cmt', 'mine'], 'a subfile has the preamble of its main file');
+  assert.deepEqual(paperCommands(path.join(dir, 'alone.tex'), home), []);
+  // Unsaved work counts, as everywhere in the editor: a definition just typed into the preamble.
+  saveDraft(home, path.join(dir, 'a.tex'), { content: '\\newcommand{\\note}[2]{#1}\nA.\n', baseMtimeMs: 1 });
+  assert.deepEqual(paperCommands(path.join(dir, 'b.tex'), home), ['cmt', 'note']);
 });

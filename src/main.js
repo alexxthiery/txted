@@ -44,8 +44,8 @@ async function start() {
   ]);
   let config = configResponse.config; // replaced when the settings panel saves
 
-  /** Comment syntax of this machine for this file's type, that of the file's paper, and comment color, from the current config. */
-  const commentSettings = () => ({ syntax: config.syntax[loaded.type], color: config.color, type: loaded.type, paper: loaded.paperSyntax });
+  /** Comment syntax of this machine for this file's type, that of the file's paper and what that paper defines, and comment color, from the current config. */
+  const commentSettings = () => ({ syntax: config.syntax[loaded.type], color: config.color, type: loaded.type, paper: loaded.paperSyntax, defined: loaded.paperCommands });
   /** The syntax this file is read and written with: its own when it says so (see text/filesyntax.js). */
   const fileSyntax = () => view.state.field(commentField).syntax;
   /** A syntax line that cannot be read stops comments from being written: say so until it is corrected. */

@@ -87,7 +87,7 @@ check('and the comment is written that way, with no line: the paper is in the de
 await open(alone);
 check('a file that no main document includes follows the setting of this machine', /No comments yet\. The first one is written with your setting\./.test(await fileBox()), await fileBox());
 await comment('fragment', 'whose?');
-check('its first comment is written with the new delimiters, and brings its line', (await docText()) === '% txted comments (matched braces): \\todo{TEXT}{COMMENT}\nA \\todo{fragment}{whose?} that no main document includes.\n', await docText());
+check('its first comment is written with the new delimiters, and brings its line and the definition of the macro', (await docText()) === '% txted comments (matched braces): \\todo{TEXT}{COMMENT}\n\\providecommand{\\todo}[2]{#1}% txted: the paper builds with comments in it\nA \\todo{fragment}{whose?} that no main document includes.\n', await docText());
 
 check('no console or page errors', errors.length === 0, errors.join(' | '));
 await browser.close();

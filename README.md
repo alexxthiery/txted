@@ -35,7 +35,7 @@ The estimator is {{ asymptotically unbiased [[needs a proof or a citation]] }} u
 ```
 
 Nothing else is stored anywhere: the file is the whole truth, and it goes into git like any other change.
-A LaTeX paper still compiles, with one line in its preamble that prints the text and drops the comment.
+A LaTeX paper still compiles: with a comment, txted writes the one line that defines the macro, which prints the text and drops the comment.
 
 ### 3. Your agent reads it
 

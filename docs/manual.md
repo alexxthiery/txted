@@ -141,11 +141,16 @@ Two ways to hand comments to an agent:
 
    prints each comment as JSON with its line, commented text and comment.
 
-For LaTeX, add this line to the preamble so the file compiles with comments in place when you build it yourself (it prints the text and drops the comment; the preview in txted does not need it):
+A LaTeX paper with comments also builds outside txted (a terminal, Overleaf, a script).
+With a comment, a file gets this line, which prints the text and drops the comment:
 
 ```latex
-\newcommand{\cmt}[2]{#1}
+\providecommand{\cmt}[2]{#1}% txted: the paper builds with comments in it
 ```
+
+- It comes after `\begin{document}`, or at the top of a file that has none, in the same undo step as the comment.
+- It goes with the last comment of the file.
+- A paper that defines `\cmt` itself, in any of its `.tex` files, gets no such line: your definition decides what a comment prints.
 
 ## Saving and versions
 
@@ -268,6 +273,6 @@ On GitHub, every push installs from a clean checkout, builds and runs the unit t
 - Of Pandoc's Markdown the preview draws what [Preview (Markdown)](#preview-markdown) lists, not more: no citations (`[@key]`), no cross-references, no numbers on formulas and theorems, no attributes on pictures and links, no link to a heading by the name Pandoc generates for it. An environment KaTeX does not know (`multline`, `flalign`, `eqnarray`) is shown as its source, in red.
 - The LaTeX preview follows saves, not typing. Its jumps and its notes are exact to the line, not to the word; after heavy unsaved rewriting a note can sit a line or two off until you save. Text in the PDF cannot be selected or searched. A change of the comment color shows in the PDF after the next change to the document.
 - Comments cannot be nested or overlap.
-- Comments are rewritten in another syntax one file at a time, from the Settings panel; there is no rewrite of a whole folder or paper. To move a paper to another macro, rewrite each of its files and define the new macro in the preamble.
+- Comments are rewritten in another syntax one file at a time, from the Settings panel; there is no rewrite of a whole folder or paper. To move a paper to another macro, rewrite each of its files: each gets the definition of the new macro, unless the paper defines it.
 - Markdown files are not tied to each other: in a folder of files from someone with other delimiters, a file without comments gets its first one with your delimiters.
 - One file per tab: opening another file from the sidebar replaces the current one, and the undo history of the tab starts again.
