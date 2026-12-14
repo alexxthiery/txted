@@ -189,6 +189,22 @@ test('a comment on a whole environment leaves it a formula', () => {
   assert.deepEqual(seen, [['\\begin{align*}\nv\n\\end{align*}', true]]);
 });
 
+test('a comment on a whole "$$" formula leaves it a displayed formula', () => {
+  // The marker of the comment stood before "$$", so the lines were read as a paragraph: with "=" on a line of
+  // its own, as in a formula written one term per line, the paragraph became a heading that showed "E".
+  const seen = [];
+  const renderMath = (tex, display) => { seen.push([tex, display]); return plainMath(tex, display); };
+  const html = htmlOf('Text.\n\n{{ $$\nE\n=\nmc^2\n$$ [[derive]] }}\n\nAfter.', { renderMath });
+  assert.deepEqual(seen, [['E\n=\nmc^2', true]]);
+  assert.match(html, /<div class="pv-math"><mark class="pv-cmt" data-cmt="0"><m class="display">[^<]*<\/m><\/mark><span class="pv-note" data-cmt="0">derive<\/span><\/div>/);
+  assert.doesNotMatch(html, /<h1/);
+  // On one line, and with the comment on a part of it: the whole formula is marked, its TeX left clean.
+  seen.length = 0;
+  const others = htmlOf('{{ $$ a = b $$ [[one]] }}\n\n$$\nc = {{ d [[two]] }}\n$$', { renderMath });
+  assert.deepEqual(seen, [['a = b', true], ['c = d', true]]);
+  assert.equal(others.match(/<div class="pv-math"><mark class="pv-cmt"/g).length, 2);
+});
+
 test('a comment inside an attribute does not break the HTML', () => {
   const html = htmlOf('![{{ a figure [[bigger]] }}](pic.png) and [{{ link [[where?]] }}](http://x.org)');
   assert.ok(!/<img[^>]*<mark/.test(html), html);

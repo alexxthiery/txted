@@ -154,12 +154,13 @@ function titleBlock(fields, inline) {
  */
 export function createMarkdownRenderer({ renderMath = katexMath, imageUrl = (src) => src } = {}) {
   const md = new MarkdownIt(); // default options: HTML in the source is escaped, unsafe links are not linked
-  // A formula never sees the markers: those inside it are moved around it,
-  // so a comment on part of a formula highlights the whole formula.
-  mathPlugin(md, (tex, display) => {
+  // A formula never sees the markers: those inside it are moved around it, so a comment on part of
+  // a formula highlights the whole formula. Those that stood around a displayed formula stay around it.
+  mathPlugin(md, (tex, display, outside = { before: '', after: '' }) => {
     const opening = tex.match(/\d+/g) ?? [];
     const closing = tex.match(/\d+/g) ?? [];
-    return opening.join('') + renderMath(tex.replace(ANY_MARK, ''), display) + closing.join('');
+    // Trimmed again: a mark at an end of the TeX kept the line break next to it.
+    return outside.before + opening.join('') + renderMath(tex.replace(ANY_MARK, '').trim(), display) + closing.join('') + outside.after;
   }, ANY_MARK);
   pandocPlugin(md);
   md.inline.ruler.before('text', 'html_comment', hideHtmlComment);

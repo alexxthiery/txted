@@ -1,6 +1,11 @@
 // TeX math for markdown-it: $...$ inline, $$...$$ display, and the display
 // environments of amsmath written without $$ (\begin{align} ...). Pure, no DOM.
 // The rules only find the math; how it is drawn is the caller's `renderMath`.
+//
+// The caller may have put marks into the text that are not part of it (`unseen`,
+// a global RegExp). A displayed formula is found behind them, and its token says
+// which stood before its first delimiter and which after its last (`meta`); those
+// between the two stay in the TeX.
 
 // Inline: $x$ or $$x$$ inside a line of text.
 function inlineMath(state, silent) {
@@ -33,36 +38,48 @@ function inlineMath(state, silent) {
   return true;
 }
 
-// Block: a line starting with $$, up to a line ending with $$ (possibly the same line).
-function blockMath(state, startLine, endLine, silent) {
-  if (state.sCount[startLine] - state.blkIndent >= 4) return false; // indented code
-  const textOf = (line) => state.src.slice(state.bMarks[line] + state.tShift[line], state.eMarks[line]);
-  const first = textOf(startLine);
-  if (!first.startsWith('$$')) return false;
+/** The first character of a line that can start a displayed formula: `first`, or a mark that may stand before it. */
+const mayStart = (state, line, first, unseen) => {
+  const code = state.src.charCodeAt(state.bMarks[line] + state.tShift[line]);
+  return code === first || (unseen !== null && code > 0x7F);
+};
 
-  const lines = [first.slice(2)];
+// Block: a line starting with $$, up to a line ending with $$ (possibly the same line).
+function blockMath(state, startLine, endLine, silent, unseen) {
+  if (state.sCount[startLine] - state.blkIndent >= 4) return false; // indented code
+  if (!mayStart(state, startLine, 0x24 /* $ */, unseen)) return false; // the usual case, decided without copying the line
+  const textOf = (line) => state.src.slice(state.bMarks[line] + state.tShift[line], state.eMarks[line]);
+  const seen = unseen ? (text) => text.replace(unseen, '') : (text) => text;
+  const first = textOf(startLine);
+  const opens = first.indexOf('$$');
+  if (opens === -1 || seen(first.slice(0, opens)).trim() !== '') return false;
+
+  const lines = [first.slice(opens + 2)];
   let line = startLine;
-  const closesOn = (text) => text.trimEnd().endsWith('$$');
-  if (closesOn(lines[0]) && lines[0].trim().length > 2) {
-    lines[0] = lines[0].trimEnd().slice(0, -2); // $$ x $$ on one line
-  } else {
+  const closesOn = (text) => seen(text).trimEnd().endsWith('$$');
+  if (!(closesOn(lines[0]) && seen(lines[0]).trim().length > 2)) { // not $$ x $$ on one line
     for (line = startLine + 1; line < endLine && !closesOn(textOf(line)); line++) lines.push(textOf(line));
     if (line >= endLine) return false; // never closed: ordinary text
-    lines.push(textOf(line).trimEnd().slice(0, -2));
+    lines.push(textOf(line));
   }
   if (silent) return true;
 
+  const last = lines.pop();
+  const closes = last.lastIndexOf('$$');
+  lines.push(last.slice(0, closes));
   const token = state.push('math_block', 'math', 0);
   token.block = true;
   token.content = lines.join('\n').trim();
   token.markup = '$$';
+  token.meta = { before: first.slice(0, opens).trim(), after: last.slice(closes + 2).trim() };
   token.map = [startLine, line + 1];
   state.line = line + 1;
   return true;
 }
 
 // The environments of amsmath that are a displayed formula by themselves.
-const ENVIRONMENT = /^\\begin\{(equation|align|gather|alignat|multline|flalign|eqnarray)(\*?)\}/;
+export const ENVIRONMENTS = 'equation|align|gather|alignat|multline|flalign|eqnarray';
+const ENVIRONMENT = new RegExp(`^\\\\begin\\{(${ENVIRONMENTS})(\\*?)\\}`);
 
 /**
  * An environment as it is given to the renderer: without a number and without labels.
@@ -73,12 +90,10 @@ function unnumbered(tex, name) {
 }
 
 // Block: \begin{align} ... \end{align} written without $$, as Pandoc reads it. The closing line must end with the \end,
-// and no line in between may be blank. `unseen` (a global RegExp, or null) matches what the caller put into the text
-// that is not part of it: the environment is found behind it, and its token carries it in front of the TeX.
+// and no line in between may be blank. The marks between \begin and \end are carried in front of the TeX.
 function blockEnvironment(state, startLine, endLine, silent, unseen) {
   if (state.sCount[startLine] - state.blkIndent >= 4) return false; // indented code
-  const first = state.src.charCodeAt(state.bMarks[startLine] + state.tShift[startLine]);
-  if (first !== 0x5C /* \ */ && !(unseen && first > 0x7F)) return false; // the usual case, decided without copying the line
+  if (!mayStart(state, startLine, 0x5C /* \ */, unseen)) return false; // the usual case, decided without copying the line
   const written = (line) => state.src.slice(state.bMarks[line] + state.tShift[line], state.eMarks[line]);
   // Without it a line may start with the spaces that stood between it and the text.
   const textOf = unseen ? (line) => written(line).replace(unseen, '').trimStart() : written;
@@ -94,15 +109,19 @@ function blockEnvironment(state, startLine, endLine, silent, unseen) {
   if (silent) return true;
 
   const lines = [];
-  const kept = [];
-  for (let i = startLine; i <= line; i++) {
-    lines.push(textOf(i));
-    if (unseen) kept.push(...(written(i).match(unseen) ?? []));
-  }
+  for (let i = startLine; i <= line; i++) lines.push(textOf(i));
+  // What was written, cut where the environment starts and where it ends.
+  const all = [];
+  for (let i = startLine; i <= line; i++) all.push(written(i));
+  const whole = all.join('\n');
+  const begins = whole.indexOf('\\');
+  const ends = whole.lastIndexOf('}') + 1;
+  const marks = (text) => (unseen ? (text.match(unseen) ?? []).join('') : '');
   const token = state.push('math_block', 'math', 0);
   token.block = true;
-  token.content = kept.join('') + unnumbered(lines.join('\n').trimEnd(), opening[1]);
+  token.content = marks(whole.slice(begins, ends)) + unnumbered(lines.join('\n').trimEnd(), opening[1]);
   token.markup = opening[0];
+  token.meta = { before: marks(whole.slice(0, begins)), after: marks(whole.slice(ends)) };
   token.map = [startLine, line + 1];
   state.line = line + 1;
   return true;
@@ -111,14 +130,15 @@ function blockEnvironment(state, startLine, endLine, silent, unseen) {
 /**
  * markdown-it plugin.
  * @param {object} md  a MarkdownIt instance
- * @param {(tex: string, display: boolean) => string} renderMath  returns HTML
- * @param {RegExp|null} [unseen]  global: what the caller put into the text that is not part of it (see blockEnvironment)
+ * @param {(tex: string, display: boolean, outside?: {before: string, after: string}) => string} renderMath  returns HTML;
+ *   `outside`: the marks that stood before and after a displayed formula
+ * @param {RegExp|null} [unseen]  global: what the caller put into the text that is not part of it
  */
 export function mathPlugin(md, renderMath, unseen = null) {
   md.inline.ruler.before('escape', 'math_inline', inlineMath);
   // `alt`: display math may start right after a line of text, without a blank line.
-  md.block.ruler.before('fence', 'math_block', blockMath, { alt: ['paragraph', 'reference', 'blockquote', 'list'] });
+  md.block.ruler.before('fence', 'math_block', (state, startLine, endLine, silent) => blockMath(state, startLine, endLine, silent, unseen), { alt: ['paragraph', 'reference', 'blockquote', 'list'] });
   md.block.ruler.before('fence', 'math_environment', (state, startLine, endLine, silent) => blockEnvironment(state, startLine, endLine, silent, unseen), { alt: ['paragraph', 'reference', 'blockquote', 'list'] });
   md.renderer.rules.math_inline = (tokens, index) => renderMath(tokens[index].content, tokens[index].markup === '$$');
-  md.renderer.rules.math_block = (tokens, index) => `<div class="pv-math">${renderMath(tokens[index].content, true)}</div>\n`;
+  md.renderer.rules.math_block = (tokens, index) => `<div class="pv-math">${renderMath(tokens[index].content, true, tokens[index].meta)}</div>\n`;
 }
