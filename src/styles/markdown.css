@@ -84,3 +84,5 @@
   transition: background-color 0.12s;
 }
 .pv-note:hover, .pv-cmt:hover + .pv-note { background: color-mix(in srgb, var(--cmt) 26%, var(--bg)); }
+/* The text a comment is being typed for, chosen in the preview (mdview.js). */
+::highlight(pv-chosen) { background-color: color-mix(in srgb, var(--cmt) 30%, transparent); }

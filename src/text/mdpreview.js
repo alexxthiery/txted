@@ -16,6 +16,9 @@
 // settings as a title block (frontmatter.js), boxes, attributes (mdpandoc.js).
 // HTML in the document is shown as text and never run; HTML comments (used as
 // labels) are hidden.
+//
+// `drawnAlone` answers where places of a block's source are in its drawing:
+// what mdselect.js needs to turn a selection in the preview into source text.
 
 import MarkdownIt from 'markdown-it';
 import katex from 'katex';
@@ -32,8 +35,10 @@ const OPEN = ''; // OPEN k END  starts the text of comment k
 const CLOSE = ''; // CLOSE k END ends it
 const END = '';
 const FILL = ''; // keeps a line from becoming blank
+const PLACE = ''; // PLACE k END stands at the k-th place asked about (drawnAlone)
 const MARKER = /([])(\d+)/g;
-const ANY_MARK = /[]\d+|/g;
+const ANY_MARK = /[]\d+|/g;
+const PLACE_MARK = /(\d+)/g;
 
 const escapeHtml = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -43,18 +48,33 @@ const katexMath = (tex, display) => katex.renderToString(tex, { displayMode: dis
 // the lines below keep their numbers and the paragraph is not cut in two.
 const keepLines = (removed) => removed.replace(/[^\n]+/g, '').replace(/\n/g, '\n' + FILL);
 
-/** Replace every comment by "OPEN k END text CLOSE k END"; returns the new source and the comment of each k. */
-function markComments(written, syntax) {
+/**
+ * Replace every comment by "OPEN k END text CLOSE k END"; returns the new source and the comment of each k.
+ * `places` (offsets in `written`, ascending) each get "PLACE k END", but for those in the delimiters or the note of a comment.
+ */
+function markComments(written, syntax, places = []) {
   const text = withoutSyntaxLine(written, 'md'); // the example in a syntax line has the shape of a comment and is none
   const comments = parseComments(text, syntax);
+  let next = 0; // the first place not passed yet
+  /** text[from, to], both ends included, with its places. */
+  const kept = (from, to) => {
+    while (next < places.length && places[next] < from) next++;
+    let out = '';
+    let pos = from;
+    for (; next < places.length && places[next] <= to; next++) {
+      out += text.slice(pos, places[next]) + PLACE + next + END;
+      pos = places[next];
+    }
+    return out + text.slice(pos, to);
+  };
   let source = '';
   let pos = 0;
   comments.forEach((c, k) => {
-    source += text.slice(pos, c.from) + keepLines(text.slice(c.from, c.textFrom)) +
-      OPEN + k + END + text.slice(c.textFrom, c.textTo) + CLOSE + k + END + keepLines(text.slice(c.textTo, c.to));
+    source += kept(pos, c.from) + keepLines(text.slice(c.from, c.textFrom)) +
+      OPEN + k + END + kept(c.textFrom, c.textTo) + CLOSE + k + END + keepLines(text.slice(c.textTo, c.to));
     pos = c.to;
   });
-  return { source: source + text.slice(pos), notes: comments.map((c) => c.body.replace(/\s+/g, ' ')) };
+  return { source: source + kept(pos, text.length), notes: comments.map((c) => c.body.replace(/\s+/g, ' ')) };
 }
 
 // Inline rule: an HTML comment produces nothing. (Inside code it is not reached, so it stays visible there.)
@@ -149,13 +169,17 @@ function titleBlock(fields, inline) {
  * @param {object} [options]
  * @param {(tex: string, display: boolean) => string} [options.renderMath]  HTML for a formula; KaTeX by default
  * @param {(src: string) => string} [options.imageUrl]  the address to load a picture from, given the one written; unchanged by default
- * @returns {{render: (text: string, syntax: import('./comments.js').Syntax) => object[], lineOf: (id: string) => number|null}}
+ * @returns {{render: (text: string, syntax: import('./comments.js').Syntax) => object[], lineOf: (id: string) => number|null,
+ *   drawnAlone: (source: string, syntax: import('./comments.js').Syntax, places?: number[]) => string}}
  *   `lineOf`: the source line (0-based) of the place that carries an identifier ({#id}) in the text rendered last; null when none does.
+ *   `drawnAlone`: the HTML of `source`, the lines of one block of the text rendered last, read by themselves (a long document
+ *   is not read again), with <i data-at="k"></i> where the k-th of `places` (offsets in `source`, ascending) is in what is
+ *   drawn. A place that is in no drawn text (inside a formula, in an address) has no element.
  */
 export function createMarkdownRenderer({ renderMath = katexMath, imageUrl = (src) => src } = {}) {
   const md = new MarkdownIt(); // default options: HTML in the source is escaped, unsafe links are not linked
-  // A formula never sees the markers: those inside it are moved around it, so a comment on part of
-  // a formula highlights the whole formula. Those that stood around a displayed formula stay around it.
+  // A formula never sees the markers: those of comments inside it are moved around it, so a comment on part of
+  // a formula highlights the whole formula. A place inside it is in no drawn text; those around a displayed one stay.
   mathPlugin(md, (tex, display, outside = { before: '', after: '' }) => {
     const opening = tex.match(/\d+/g) ?? [];
     const closing = tex.match(/\d+/g) ?? [];
@@ -178,16 +202,27 @@ export function createMarkdownRenderer({ renderMath = katexMath, imageUrl = (src
   let references = '';
   let anchors = new Map(); // identifier -> source line, for the text rendered last
 
+  let linked = {}; // what the reference links of the text rendered last lead to
+
+  /** A text as Markdown reads it, its comments (and `places`) replaced by marks. `env`: what markdown-it knows beforehand. */
+  function read(text, syntax, places, env = {}) {
+    const { source: marked, notes } = markComments(text, syntax, places);
+    const lines = marked.split('\n');
+    // The header of settings is not Markdown: blank lines stand in for it, so the lines below keep their numbers.
+    const header = frontMatter(lines);
+    const source = header ? '\n'.repeat(header.end) + lines.slice(header.end).join('\n') : marked;
+    return { lines, notes, header, env, tokens: md.parse(source, env) };
+  }
+
   return {
     lineOf: (id) => anchors.get(id) ?? null,
+    drawnAlone(source, syntax, places = []) {
+      const { notes, env, tokens } = read(source, syntax, places, { references: { ...linked } });
+      return finish(md.renderer.render(tokens, md.options, env), notes).replace(PLACE_MARK, '<i data-at="$1"></i>');
+    },
     render(text, syntax) {
-      const { source: marked, notes } = markComments(text, syntax);
-      const lines = marked.split('\n');
-      // The header of settings is not Markdown: blank lines stand in for it, so the lines below keep their numbers.
-      const header = frontMatter(lines);
-      const source = header ? '\n'.repeat(header.end) + lines.slice(header.end).join('\n') : marked;
-      const env = {};
-      const tokens = md.parse(source, env);
+      const { lines, notes, header, env, tokens } = read(text, syntax);
+      linked = env.references ?? {};
       // Reference links are the one way a block depends on another one.
       const defined = JSON.stringify(env.references ?? {});
       if (defined !== references) cache = new Map();

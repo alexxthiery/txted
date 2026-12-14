@@ -205,6 +205,21 @@ test('a comment on a whole "$$" formula leaves it a displayed formula', () => {
   assert.equal(others.match(/<div class="pv-math"><mark class="pv-cmt"/g).length, 2);
 });
 
+test('a block can be drawn by itself with marks at places of its source', () => {
+  // What a comment on a selection of the preview rests on (mdselect.js): where each place of the source is in the drawing.
+  const renderer = createMarkdownRenderer({ renderMath: plainMath });
+  renderer.render('See [the docs][d].\n\n[d]: https://example.org/docs', MD);
+  const source = 'See [the docs][d], **now** $x$.';
+  const html = renderer.drawnAlone(source, MD, [0, 3, source.indexOf('docs'), source.indexOf('now'), source.indexOf('$x'), source.indexOf('x$'), source.length]);
+  assert.equal(html, '<p><i data-at="0"></i>See<i data-at="1"></i> <a href="https://example.org/docs">the <i data-at="2"></i>docs</a>, <strong><i data-at="3"></i>now</strong> <i data-at="4"></i><m class="inline">x</m>.<i data-at="6"></i></p>\n',
+    'the link is known from the document rendered last; the place inside the formula (5) is in no drawn text');
+  assert.equal(renderer.drawnAlone('A {{ word [[note]] }} here.', MD, [4, 5, 12]), '<p>A <mark class="pv-cmt" data-cmt="0"><i data-at="1"></i>word</mark><span class="pv-note" data-cmt="0">note</span> here.</p>\n',
+    'places in the delimiters and the note of a comment are left out');
+  // Around a displayed formula, places stay where they are; no place makes it something else.
+  assert.equal(renderer.drawnAlone('$$\nE\n=\nm\n$$', MD, [0, 2, 9, 11]), '<div class="pv-math"><i data-at="0"></i><m class="display">E\n=\nm</m><i data-at="3"></i></div>\n');
+  assert.equal(renderer.drawnAlone('\\begin{align}\na\n\\end{align}', MD, [0, 13, 27]), '<div class="pv-math"><i data-at="0"></i><m class="display">\\begin{align*}\na\n\\end{align*}</m><i data-at="2"></i></div>\n');
+});
+
 test('a comment inside an attribute does not break the HTML', () => {
   const html = htmlOf('![{{ a figure [[bigger]] }}](pic.png) and [{{ link [[where?]] }}](http://x.org)');
   assert.ok(!/<img[^>]*<mark/.test(html), html);

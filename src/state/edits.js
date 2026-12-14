@@ -77,6 +77,13 @@ function selectedRange(state) {
   return { from, to };
 }
 
+/** A new comment on `range`: {range, doc}, or {hint} when a comment is in the way. */
+function newComment(state, range) {
+  const overlaps = state.field(commentField).comments.some((c) => range.from < c.to && range.to > c.from);
+  if (overlaps) return { hint: 'The selection overlaps an existing comment. Comments cannot be nested.' };
+  return { range, doc: state.doc };
+}
+
 /**
  * What "comment" means for the current selection. Exactly one of:
  *   {edit: comment}           the selection is inside an existing comment
@@ -88,9 +95,16 @@ export function commentTarget(state) {
   if (edit) return { edit };
   const range = selectedRange(state);
   if (!range) return { hint: 'Select the text to comment on first.' };
-  const overlaps = state.field(commentField).comments.some((c) => range.from < c.to && range.to > c.from);
-  if (overlaps) return { hint: 'The selection overlaps an existing comment. Comments cannot be nested.' };
-  return { range, doc: state.doc };
+  return newComment(state, range);
+}
+
+/**
+ * The same for text chosen elsewhere than in the editor (in the preview): `range` of the document, without
+ * white space at its ends.
+ */
+export function rangeTarget(state, range) {
+  const edit = state.field(commentField).comments.find((c) => range.from >= c.from && range.to <= c.to);
+  return edit ? { edit } : newComment(state, range);
 }
 
 /**

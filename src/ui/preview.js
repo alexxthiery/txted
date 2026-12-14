@@ -30,10 +30,11 @@ export function splitRatio(x, left, width) {
  * @param {HTMLElement} options.divider    the bar between source and preview
  * @param {object} options.previewer       {update, positionAt, commentAt, reveal, topLine, scrollToLine}; see mdview.js, and texview.js for one that follows the files on disk
  * @param {(index: number, anchor: object) => void} options.onComment  a comment was clicked in the preview
+ * @param {() => void} options.onChosen  the selected text of the preview was right-clicked: it is to be commented on
  * @param {(layout: string) => void} options.onLayout  the layout changed
  * @param {(file: string, line: number) => void} [options.onOtherFile]  a click led to a line (0-based) of another file
  */
-export function createPreviewPane({ view, container, divider, previewer, onComment, onLayout, onOtherFile }) {
+export function createPreviewPane({ view, container, divider, previewer, onComment, onChosen, onLayout, onOtherFile }) {
   let layout = 'source';
   let timer = null;
   let shownDoc = null; // the document the preview currently shows
@@ -129,6 +130,38 @@ export function createPreviewPane({ view, container, divider, previewer, onComme
     view.focus();
   });
 
+  /**
+   * What is selected in the preview, for a comment: null when nothing is, or when this previewer has no text to
+   * select; else what the previewer makes of it, {problem} or {range, anchor, done} (see commentOnChosen).
+   */
+  function selected() {
+    const selection = window.getSelection();
+    if (!previewer.selected || !visible() || selection.isCollapsed || selection.rangeCount === 0) return null;
+    const range = selection.getRangeAt(0);
+    if (!container.contains(range.commonAncestorContainer)) return null;
+    if (shownDoc !== view.state.doc) { // a redraw was pending: what is selected is no longer the document
+      refresh();
+      return { problem: 'The preview has just been redrawn. Select the text again.' };
+    }
+    return previewer.selected(range);
+  }
+
+  // A right-click on the selected text comments on it, as in the source; anywhere else the browser's own menu is
+  // left alone. Whether the click is on the selection is read when the button goes down: Safari selects the word
+  // under a right-click before it asks for the menu.
+  let onSelection = false;
+  container.addEventListener('mousedown', (event) => {
+    const selection = window.getSelection();
+    onSelection = previewer.selected !== undefined && (event.button === 2 || event.ctrlKey) && !selection.isCollapsed &&
+      [...selection.getRangeAt(0).getClientRects()].some((box) => event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom);
+  });
+  container.addEventListener('contextmenu', (event) => {
+    if (!onSelection) return;
+    onSelection = false;
+    event.preventDefault();
+    onChosen();
+  });
+
   // The divider: drag to share the width, double-click for an even split.
   const workspace = container.parentElement;
   function setSplit(share, remember) {
@@ -155,5 +188,5 @@ export function createPreviewPane({ view, container, divider, previewer, onComme
   /** The comments of the document changed: a previewer that draws them itself wants to know at once. */
   const commentsChanged = () => previewer.commentsChanged?.();
 
-  return { setLayout, documentChanged, cursorMoved, invalidate, fileChanged, commentsChanged };
+  return { setLayout, documentChanged, cursorMoved, invalidate, fileChanged, commentsChanged, selected };
 }

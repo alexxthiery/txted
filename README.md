@@ -23,6 +23,7 @@ Hand the file to an agent and it knows what to change, and where.
 
 The comment then shows as a chip after the text.
 Click the chip to change or remove it; right-click on a selection works too.
+In a Markdown file you can also select in the preview and comment there, without looking at the source.
 
 ### 2. The comment is in the file
 

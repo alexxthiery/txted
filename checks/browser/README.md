@@ -53,6 +53,7 @@ docker run --rm --ipc=host -v /tmp/txted-linux:/app -w /app mcr.microsoft.com/pl
 | `layout`, `line-width`, `themes-and-panels` | Source / Split / Preview and the divider; settings; themes with readable contrast; resizable panels |
 | `sidebar` | file tree, drafts kept when switching files, outline |
 | `save-as`, `save-dialog` | Save as with a typed path, and through the system dialog (replaced by a stand-in) |
+| `preview-comment` | a comment on text selected in the Markdown preview: key, right-click, button; widened to words, formulas, bold text and links; refused over two cells or on a box title |
 | `markdown-preview`, `long-document`, `links` | rendering, math, comments, jumps; a 1 MB document; links and pictures |
 | `pandoc-markdown` | a paper written for Pandoc: title block from the header of settings, TeX environments, boxes, hidden attributes, a citation that leads to its reference |
 | `latex-preview`, `pdf-links`, `build-reason`, `pdf-notes` | the built PDF, its links, why it was rebuilt, comments as notes beside it (need TeX) |

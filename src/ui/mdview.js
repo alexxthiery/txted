@@ -11,6 +11,9 @@
 //   topLine()          source line shown at the top of the pane, or null
 //   scrollToLine(line) put the part for a source line at the top of the pane
 // Another kind of preview (a PDF for LaTeX) implements the same six functions.
+// This one has a seventh, for a comment on what is selected in the preview:
+//   selected(range)    the text of the document a selection stands for, where to show
+//                      the comment box and what to call when it is gone; or {problem}
 //
 // Only the blocks near the visible part of the pane are drawn. Every block has
 // an element, but far ones are empty placeholders of about the right height.
@@ -21,6 +24,8 @@ import 'katex/dist/katex.min.css';
 import { createMarkdownRenderer } from '../text/mdpreview.js';
 import { blockAtLine, patchPlan, visualLines } from '../text/locate.js';
 import { clickedWord } from './mdclick.js';
+import { drawnIn } from './mdselection.js';
+import { sourceOfSelection, NOT_ONE_PART } from '../text/mdselect.js';
 import { imageAddress, linkTarget } from '../text/links.js';
 import { followLinksIn } from './followlink.js';
 import { el } from './dom.js';
@@ -28,6 +33,7 @@ import { el } from './dom.js';
 const DRAW_MARGIN_PX = 1500; // blocks this close to the visible part are drawn ahead of scrolling
 const DRAW_AT_ONCE = 20; // after an edit, at most this many new blocks are drawn without waiting
 const CHAR_PX = 8; // rough width of a character, for placeholder heights only
+const CHOSEN = 'pv-chosen'; // the highlight on the text a comment is being typed for (markdown.css)
 
 /**
  * @param {HTMLElement} container  scrollable element that receives one child per block
@@ -41,6 +47,7 @@ export function createMarkdownView(container, getSyntax, { path, jump }) {
   followLinksIn(container, path, jump); // a click on a link follows it, and is not a jump to the source
   let blocks = [];
   let lines = [];
+  let shown = ''; // the text the blocks were rendered from
   const drawn = new WeakSet(); // elements that hold their block's html
   let heights = new Map(); // block key -> height in px, measured the last time it was drawn
 
@@ -113,6 +120,7 @@ export function createMarkdownView(container, getSyntax, { path, jump }) {
     const next = renderer.render(text, getSyntax());
     const rendered = performance.now();
     lines = text.split('\n');
+    shown = text;
 
     // Placeholder size for a block not drawn yet: its last measured height, else a guess from its text.
     const width = container.firstElementChild?.clientWidth || container.clientWidth;
@@ -173,6 +181,36 @@ export function createMarkdownView(container, getSyntax, { path, jump }) {
     return marked ? Number(marked.dataset.cmt) : null;
   }
 
+  const blockAround = (node) => (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement)?.closest('.pv-block');
+
+  function selected(range) {
+    const element = blockAround(range.startContainer);
+    const index = element ? indexOf(element) : -1;
+    if (index === -1 || element !== blockAround(range.endContainer)) return { problem: NOT_ONE_PART };
+    const drawn = drawnIn(element);
+    const found = sourceOfSelection({
+      renderer,
+      text: shown,
+      syntax: getSyntax(),
+      block: blocks[index],
+      drawn: drawn.text,
+      a: drawn.offsetOf(range.startContainer, range.startOffset, false),
+      b: drawn.offsetOf(range.endContainer, range.endOffset, true),
+    });
+    if (found.problem) return found;
+    // What the comment will be on, which may be more than was selected: shown while the comment is typed, when the
+    // selection itself is gone (it moves into the box). A browser without highlights shows nothing.
+    const chosen = drawn.rangeOf(found.a, found.b);
+    window.CSS?.highlights?.set(CHOSEN, new window.Highlight(chosen));
+    const boxes = chosen.getClientRects();
+    const last = boxes[boxes.length - 1] ?? chosen.getBoundingClientRect();
+    return {
+      range: { from: found.from, to: found.to },
+      anchor: { left: last.right, top: last.top, bottom: last.bottom },
+      done: () => window.CSS?.highlights?.delete(CHOSEN),
+    };
+  }
+
   function reveal(line) {
     container.querySelector('.pv-here')?.classList.remove('pv-here');
     const index = blockAtLine(blocks, line);
@@ -204,5 +242,5 @@ export function createMarkdownView(container, getSyntax, { path, jump }) {
     container.scrollTop = index === 0 ? 0 : container.children[index].offsetTop; // the first block keeps the margin above it
   }
 
-  return { update, positionAt, commentAt, reveal, topLine, scrollToLine };
+  return { update, positionAt, commentAt, selected, reveal, topLine, scrollToLine };
 }

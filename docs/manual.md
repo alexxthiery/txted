@@ -25,7 +25,7 @@ A file that does not exist yet is created on the first save.
 
 | Action | How |
 |---|---|
-| Comment on the selection | `Cmd-K`, right-click on the selection, or the Comment button |
+| Comment on the selection | `Cmd-K`, right-click on the selection, or the Comment button; in the source, or in the [Markdown preview](#preview-markdown) |
 | Comment on the word under the cursor | `Cmd-K` with nothing selected |
 | Add the comment, or cancel | `Enter` or the Add button; `Esc` or the Cancel button |
 | New line inside a comment | `Shift-Enter` |
@@ -68,6 +68,8 @@ A pane that was hidden opens at the place you were looking at in the other one.
 - A link to a place in the document leads there: `[1](#ref-1)` goes to the heading, div or span that carries `{#ref-1}`.
 - In Split, click anywhere in the preview to put the cursor on that word in the source. Drag to select text instead of jumping.
 - In Preview, which is for reading, a click stays in the preview; it only marks the place, so the source is there when you switch back.
+- To comment without going to the source, select text in the preview and press `Cmd-K`, right-click the selection, or use the Comment button. The comment is written on the text of the file that the selection shows. While you type it, what it will be on is highlighted, which can be more than you selected: a comment starts and ends at a word, and a selection that cuts a formula, bold text, a link, a citation, a TeX command or code takes all of it. So a comment made here is never on a part of a formula.
+- Such a selection stays inside one paragraph, list item or table cell. What is drawn but is not text of the file (the title block, the title of a box) and blocks of code are commented in the source; txted says so instead of guessing.
 - Moving the cursor in the source marks the matching part of the preview and scrolls it into view.
 - Comments show as highlighted text followed by the note; click one to edit it. A comment on a formula, or on a part of one, highlights the whole formula.
 - Links work, and never replace the editor: a web address opens in a new tab; a link to a Markdown, LaTeX or text file opens that file in txted, with unsaved work kept as a draft (`Cmd`-click for a new tab); a link to any other file beside the document (`plot.py`, a PDF, a picture) shows it in a new tab, text files as plain text.
@@ -270,6 +272,7 @@ On GitHub, every push installs from a clean checkout, builds and runs the unit t
 ## Limits
 
 - The Markdown preview has no footnotes, and a comment whose text spans several paragraphs is highlighted only in part.
+- A comment made in the Markdown preview cannot be on a part of a word or of a formula, nor run over two paragraphs; one that would start outside text in `_underscores_` and end inside it is refused (inside it, or with `*asterisks*`, it works). The LaTeX preview has no such selection.
 - Of Pandoc's Markdown the preview draws what [Preview (Markdown)](#preview-markdown) lists, not more: no citations (`[@key]`), no cross-references, no numbers on formulas and theorems, no attributes on pictures and links, no link to a heading by the name Pandoc generates for it. An environment KaTeX does not know (`multline`, `flalign`, `eqnarray`) is shown as its source, in red.
 - The LaTeX preview follows saves, not typing. Its jumps and its notes are exact to the line, not to the word; after heavy unsaved rewriting a note can sit a line or two off until you save. Text in the PDF cannot be selected or searched. A change of the comment color shows in the PDF after the next change to the document.
 - Comments cannot be nested or overlap.

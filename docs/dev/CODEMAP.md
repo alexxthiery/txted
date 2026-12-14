@@ -33,7 +33,8 @@ src/                    the browser page, bundled by esbuild into dist/; one fol
     mdattrs.js          Pandoc's attribute lists: {#id .class key="value"}
     mdpandoc.js         what Pandoc's Markdown adds, for markdown-it: fenced divs, heading attributes, spans, dashes, raw TeX lines
     frontmatter.js      the header of settings of a Markdown file (YAML front matter): where it ends, its title, author, date
-    mdpreview.js        Markdown text -> blocks {from, to, key, part, html}; html made on demand; where an identifier is
+    mdpreview.js        Markdown text -> blocks {from, to, key, part, html}; html made on demand; where an identifier is; one block drawn by itself with places of its source marked
+    mdselect.js         which source text a selection in the Markdown preview stands for: places asked about, drawn text, the range, checked by a trial comment
     outline.js          headings of a Markdown or LaTeX document; the outline of a paper made of several files
     paths.js            path comparisons, sort orders and relative dates for the file tree
     links.js            where a link or a picture address written in a document leads
@@ -60,6 +61,7 @@ src/                    the browser page, bundled by esbuild into dist/; one fol
     preview.js          preview pane: layouts, divider, redraw timing, jumps; talks to a previewer
     mdview.js           Markdown previewer: draws the blocks near the visible area, keeps what is being read in place meanwhile
     mdclick.js          where in a block's source a click on its drawing leads: the clicked word or formula
+    mdselection.js      the drawn text of a block counted in its elements: where a point of a selection is in it, which part of the page a stretch of it is
     followlink.js       follows the links clicked in a rendered document: new tab, another document, or a local file
     texview.js          LaTeX previewer: asks for builds, lists errors, lookups through the server
     pdfpages.js         the pages of a PDF drawn with pdf.js: which are drawn, a mark, the point under a click, following links

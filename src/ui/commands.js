@@ -6,7 +6,7 @@ import { Prec } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 import { commentField, chipClick, setRaw } from '../state/decorations.js';
 import {
-  commentAtSelection, commentTarget, addComment, changeComment, removeComment, useSyntax, stepIntoComment,
+  commentAtSelection, commentTarget, rangeTarget, addComment, changeComment, removeComment, useSyntax, stepIntoComment,
 } from '../state/edits.js';
 import { openPopup } from './popup.js';
 import { showBanner, clearBanner } from './banners.js';
@@ -71,6 +71,27 @@ export function commentCommand(view) {
   return true;
 }
 
+/**
+ * Comment on text chosen in the preview.
+ * @param {EditorView} view
+ * @param {{problem: string} | {range: {from: number, to: number}, anchor: object, done: () => void}} chosen
+ *   what the previewer made of the selection: why it cannot be commented on, or the text of the document it stands
+ *   for, where to show the box, and what to call when the box is gone
+ */
+export function commentOnChosen(view, chosen) {
+  if (chosen.problem) return hint(chosen.problem);
+  const target = rangeTarget(view.state, chosen.range);
+  if (!target.range) chosen.done();
+  if (target.hint) return hint(target.hint);
+  if (target.edit) return editComment(view, target.edit, chosen.anchor);
+  return openPopup({
+    anchor: chosen.anchor,
+    body: '',
+    onSubmit: (body) => apply(view, addComment(view.state, target, body)),
+    onClose: () => { chosen.done(); view.focus(); },
+  });
+}
+
 /** Remove the comment the cursor or selection is in. */
 function removeCommand(view) {
   const comment = commentAtSelection(view.state);
@@ -112,12 +133,18 @@ function commentOnRightClick(event, view) {
   return commentCommand(view);
 }
 
-/** Editor extension: shortcuts from the config, chip clicks, right-click on a selection. */
-export function commentCommands(keys) {
+/**
+ * Editor extension: shortcuts from the config, chip clicks, right-click on a selection.
+ * @param {object} keys
+ * @param {() => boolean} inPreview  comments on what is selected in the preview; false when nothing is. The comment
+ *   key runs it in the scope "preview": for a key pressed while the editor does not have the focus (see main.js).
+ */
+export function commentCommands(keys, inPreview) {
   return [
     chipClick.of((view, comment) => editComment(view, comment)),
     EditorView.domEventHandlers({ contextmenu: commentOnRightClick }),
     Prec.high(keymap.of([
+      { key: keys.comment, scope: 'preview', preventDefault: true, run: inPreview },
       { key: keys.comment, preventDefault: true, run: commentCommand },
       { key: keys.removeComment, preventDefault: true, run: removeCommand },
       { key: keys.toggleRaw, preventDefault: true, run: toggleRaw },

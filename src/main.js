@@ -3,11 +3,11 @@
 // Saving and disk changes live in disk.js; comments in decorations.js and commands.js.
 
 import './styles/index.css';
-import { EditorView } from '@codemirror/view';
+import { EditorView, runScopeHandlers } from '@codemirror/view';
 import { api } from './logic/api.js';
 import { showError, showBanner, clearBanner } from './ui/banners.js';
 import { commentExtension, commentField, setSettings } from './state/decorations.js';
-import { commentCommands, commentCommand, editComment, toggleRaw, findAndReplace } from './ui/commands.js';
+import { commentCommands, commentCommand, commentOnChosen, editComment, toggleRaw, findAndReplace } from './ui/commands.js';
 import { declareSyntax } from './state/edits.js';
 import { sameSyntax } from './text/filesyntax.js';
 import { createDiskSync } from './logic/disk.js';
@@ -72,11 +72,18 @@ async function start() {
     if (document.body.dataset.layout === 'preview') preview.setLayout('split'); // the bar is part of the source pane
     findAndReplace(view);
   });
-  toolbarButton(commentGroup, 'Comment', `Comment on the selection (${config.keys.comment})`, () => commentCommand(view));
+  toolbarButton(commentGroup, 'Comment', `Comment on the selection (${config.keys.comment})`, () => commentInPreview() || commentCommand(view));
   const rawButton = toolbarButton(commentGroup, 'Markup', `Show comments exactly as written in the file (${config.keys.toggleRaw})`, () => toggleRaw(view));
 
   let preview = null; // set below, once the editor exists
   let ready = false; // true once every part below exists
+
+  /** Comment on the text selected in the preview; false when none is, and the comment is for the source. */
+  function commentInPreview() {
+    const chosen = preview?.selected();
+    if (chosen) commentOnChosen(view, chosen);
+    return Boolean(chosen);
+  }
   const { view, setTheme } = createEditor({
     parent: document.getElementById('editor'),
     doc: loaded.content,
@@ -88,7 +95,7 @@ async function start() {
     ],
     extensions: [
       commentExtension(commentSettings()),
-      commentCommands(config.keys),
+      commentCommands(config.keys, commentInPreview),
       EditorView.updateListener.of((update) => {
         if (!ready) return; // a draft is being restored while the page is still being put together
         if (update.docChanged) {
@@ -168,11 +175,18 @@ async function start() {
         const comment = view.state.field(commentField).comments[index];
         if (comment) editComment(view, comment, anchor);
       },
+      onChosen: commentInPreview,
       onLayout(layout) {
         for (const [name, button] of Object.entries(layoutButtons)) button.classList.toggle('active', name === layout);
       },
     });
   }
+
+  // Text selected in the preview is not in the editor, which then does not hear the keys: the comment key is
+  // passed on to it from here (commentCommands binds it for this case).
+  document.addEventListener('keydown', (event) => {
+    if (!view.hasFocus && runScopeHandlers(view, event, 'preview')) event.preventDefault();
+  });
 
   const panels = createPanels({
     view,

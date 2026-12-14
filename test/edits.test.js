@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { undo } from '@codemirror/commands';
 import { setRaw } from '../src/state/decorations.js';
 import {
-  commentAtSelection, commentTarget, addComment, changeComment, removeComment, declareSyntax, useSyntax, stepIntoComment, DOCUMENT_CHANGED,
+  commentAtSelection, commentTarget, rangeTarget, addComment, changeComment, removeComment, declareSyntax, useSyntax, stepIntoComment, DOCUMENT_CHANGED,
 } from '../src/state/edits.js';
 import { commentField } from '../src/state/decorations.js';
 import { editorState, fakeView, commentsOf, MD, TEX } from './helpers.js';
@@ -24,6 +24,19 @@ test('with nothing selected, the word under the cursor is the target', () => {
   assert.equal(rangeText(state, commentTarget(state)), 'biased');
   assert.match(commentTarget(editorState('First line.\n¦\nThird line.')).hint, /Select the text to comment on first/);
   assert.match(commentTarget(editorState('word ‹   › word')).hint, /Select the text to comment on first/);
+});
+
+test('text chosen in the preview is a target by the same rules: a new comment, the comment it is in, or none', () => {
+  // The preview hands over a range of the document. A range inside a comment must open it, not nest a second one.
+  const state = editorState('Some words and {{ old text [[note]] }} here.');
+  const at = (needle) => ({ from: text(state).indexOf(needle), to: text(state).indexOf(needle) + needle.length });
+  const fresh = rangeTarget(state, at('Some words'));
+  assert.deepEqual(fresh, { range: at('Some words'), doc: state.doc });
+  assert.match(text(state.update(addComment(state, fresh, 'why').spec).state), /^\{\{ Some words \[\[why\]\] \}\} and/);
+  assert.equal(rangeTarget(state, at('old')).edit.body, 'note');
+  assert.equal(rangeTarget(state, at('{{ old text [[note]] }}')).edit.body, 'note');
+  assert.match(rangeTarget(state, at('and {{ old text [[note]] }}')).hint, /overlaps an existing comment/);
+  assert.match(rangeTarget(state, at('text [[note]] }} here')).hint, /overlaps an existing comment/);
 });
 
 test('inside an existing comment the target is that comment, to edit it', () => {
