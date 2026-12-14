@@ -31,6 +31,24 @@ export function noteItems(own, paper, path, toSavedLine) {
 export const lineKey = ({ file, line, to }) => `${file}:${line}:${to}`;
 
 /**
+ * The places known in one PDF, kept for the next one, which was built from a text whose lines have other
+ * numbers in `file`: each stretch of that file under the numbers its lines have now. Without this, a save
+ * that adds a line above the comments would leave every note below it without a place until looked up again.
+ * @param {Map<string, object|null>} places  lineKey -> place
+ * @param {string} file  the file whose lines moved
+ * @param {(line: number) => number} toNew  0-based line of the text the last PDF was built from -> line of the text this one was
+ * @returns {Map<string, object|null>}
+ */
+export function carriedPlaces(places, file, toNew) {
+  const carried = new Map();
+  for (const [key, place] of places) {
+    const [, of, line, to] = /^(.*):(\d+):(\d+)$/.exec(key);
+    carried.set(of === file ? lineKey({ file, line: toNew(Number(line) - 1) + 1, to: toNew(Number(to) - 1) + 1 }) : key, place);
+  }
+  return carried;
+}
+
+/**
  * The notes that can be drawn, each with its `place` in the PDF.
  * A line not looked up in the PDF on screen yet keeps the place it had in the
  * PDF before: after a build the notes stay put while every line is located again.

@@ -6,7 +6,7 @@
 import { api } from '../logic/api.js';
 import { el } from './dom.js';
 import { createPdfNotes } from './pdfnotes.js';
-import { noteItems, placedNotes, lineKey } from '../text/notelayout.js';
+import { noteItems, placedNotes, lineKey, carriedPlaces } from '../text/notelayout.js';
 
 const NOTES_KEY = 'txted.pdf.notes'; // 'off' when the user hid the notes
 
@@ -17,9 +17,9 @@ const NOTES_KEY = 'txted.pdf.notes'; // 'off' when the user hid the notes
  * @param {string} options.path            the open document
  * @param {() => {index: number, line: number, lastLine: number, text: string, body: string}[]} options.getComments
  *   the comments of the open file as they are in the editor (lines 0-based: where the text starts, where the comment ends)
- * @param {(line: number) => number} options.toSavedLine  line of the edited text -> line of the saved text
+ * @param {(line: number) => number} options.toSavedLine  line of the edited text -> line of the text the PDF on screen was built from
  * @param {(file: string, line: number) => void} options.onOther  a note of another file was clicked (line 0-based)
- * @returns {{toggle: HTMLElement, commentsChanged: () => void, pdfChanged: () => void}}
+ * @returns {{toggle: HTMLElement, commentsChanged: () => void, pdfChanged: (moved?: ((line: number) => number)|null) => void}}
  *   `toggle`: the button that shows and hides the notes, for the caller to place
  */
 export function createPaperNotes({ container, pdf, path, getComments, toSavedLine, onOther }) {
@@ -86,10 +86,14 @@ export function createPaperNotes({ container, pdf, path, getComments, toSavedLin
     toggle,
     /** A comment of the open file was added, changed or removed. */
     commentsChanged: showSoon,
-    /** Another PDF is on screen: every line may have moved, and other files may have new comments. */
-    pdfChanged() {
+    /**
+     * Another PDF is on screen: every line may have moved, and other files may have new comments.
+     * `moved`: where the lines of the open file are in the text this PDF was built from (0-based), when they have other numbers there.
+     */
+    pdfChanged(moved = null) {
       generation++;
-      if (placeOf.size > 0) before = placeOf; // the notes stay where they are until the new places are known
+      // The notes stay where they are until the new places are known.
+      if (placeOf.size > 0) before = moved ? carriedPlaces(placeOf, path, moved) : placeOf;
       placeOf = new Map();
       showSoon();
       loadPaper();

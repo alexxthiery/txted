@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { noteItems, placedNotes, lineKey, stackNotes, sameNotes } from '../src/text/notelayout.js';
+import { noteItems, placedNotes, lineKey, stackNotes, sameNotes, carriedPlaces } from '../src/text/notelayout.js';
 
 const OPEN = '/p/sections/one.tex';
 // The paper as the server lists it. Its idea of the open file is the saved one: stale while there are unsaved edits.
@@ -69,6 +69,20 @@ test('placedNotes keeps a note where it was in the previous PDF until the new on
   // What is known about the PDF on screen wins, also when it says the line is gone.
   const now = new Map([[lineKey(ITEMS[0]), PLACE(2, 130)], [lineKey(ITEMS[1]), null]]);
   assert.deepEqual(placedNotes(ITEMS, now, before).map((note) => [note.text, note.place.page, note.place.y]), [['opening', 2, 130], ['new', 4, 250]]);
+});
+
+test('carriedPlaces keeps the notes of the open file through a save that moved its lines', () => {
+  // The first comment of a file adds a line above it: after the save every comment below is one line down,
+  // and its note, looked for under the new number, vanished until the new PDF had been searched.
+  const before = new Map([[lineKey(ITEMS[0]), PLACE(1, 100)], [lineKey(ITEMS[1]), PLACE(3, 40)], [lineKey(ITEMS[2]), PLACE(4, 250)]]);
+  const oneLineAdded = (line) => (line >= 1 ? line + 1 : line); // after line 1 (0-based: line 0) of the open file
+  const carried = carriedPlaces(before, OPEN, oneLineAdded);
+  const moved = [ITEMS[0], { ...ITEMS[1], line: 3, to: 3 }, { ...ITEMS[2], line: 11, to: 14 }];
+  assert.deepEqual(placedNotes(moved, new Map(), carried).map((note) => [note.text, note.place.y]), [['opening', 100], ['claim', 40], ['new', 250]]);
+  assert.deepEqual(placedNotes(ITEMS, new Map(), carried).map((note) => note.text), ['opening'], 'another file keeps its numbers; the old numbers of this one are gone');
+  // A path may hold a colon: the line numbers are the last two parts of the key.
+  const odd = { file: '/p/a:b.tex', line: 2, to: 3 };
+  assert.deepEqual([...carriedPlaces(new Map([[lineKey(odd), null]]), '/p/a:b.tex', oneLineAdded).keys()], [lineKey({ ...odd, line: 3, to: 4 })]);
 });
 
 test('lineKey tells apart the same line number in two files', () => {

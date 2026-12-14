@@ -54,15 +54,22 @@ export function createTexView(container, { path, getDocs, jump, getComments }) {
   let progressTimer = null;
 
 
-  // Lines: the PDF knows the saved text, the editor may hold unsaved edits.
+  // Lines: the PDF and the errors of a build know a saved text, the editor may hold later edits.
+  // toOld leads from the text in the editor to `from`, toNew back.
   let mapped = null;
-  function lines() {
-    const { saved, current } = getDocs();
-    if (mapped?.saved !== saved || mapped?.current !== current) {
+  function linesFrom(from) {
+    const { current } = getDocs();
+    if (mapped?.from !== from || mapped?.current !== current) {
       const same = { toNew: (line) => line, toOld: (line) => line };
-      mapped = { saved, current, map: saved.eq(current) ? same : lineMap(saved.toString(), current.toString()) };
+      mapped = { from, current, map: from.eq(current) ? same : lineMap(from.toString(), current.toString()) };
     }
     return mapped.map;
+  }
+  // The PDF on screen was built from the text saved when its build was asked for. That is not always the
+  // saved text of now: between a save and the new PDF, and while a build fails, it is an older one.
+  let built = null;
+  function lines() {
+    return linesFrom(built ?? getDocs().saved);
   }
 
   function showBadge(text, className = '') {
@@ -78,7 +85,7 @@ export function createTexView(container, { path, getDocs, jump, getComments }) {
     const rows = errors.map((error) => el('button', {
       className: 'pdf-error',
       title: 'Go to this line',
-      onclick: () => jump(error.file, error.file === path ? lines().toNew(error.line - 1) : error.line - 1),
+      onclick: () => jump(error.file, error.file === path ? linesFrom(getDocs().saved).toNew(error.line - 1) : error.line - 1), // an error is in the file on disk, built or not
     },
     el('span', { className: 'pdf-error-place', textContent: `${error.file.startsWith(folder) ? error.file.slice(folder.length) : error.file}:${error.line}` }),
     el('span', { textContent: error.message }),
@@ -97,12 +104,16 @@ export function createTexView(container, { path, getDocs, jump, getComments }) {
     return changed.length === 1 ? `: ${name} changed` : `: ${name} and ${changed.length - 1} more changed`;
   }
 
-  async function load(newVersion) {
+  /** Show the PDF `newVersion`, which was built from the saved text `from`. */
+  async function load(newVersion, from) {
     const response = await fetch(`/api/latex/pdf?${new URLSearchParams({ path, v: newVersion })}`);
     if (!response.ok) throw new Error((await response.json()).error);
     await pdf.show(await response.arrayBuffer());
     version = newVersion;
-    notes.pdfChanged();
+    // A save that added or removed lines gave the comments other line numbers: their notes are carried over, not dropped.
+    const moved = built && !built.eq(from) ? lineMap(built.toString(), from.toString()).toNew : null;
+    built = from;
+    notes.pdfChanged(moved);
   }
 
   async function build() {
@@ -119,12 +130,13 @@ export function createTexView(container, { path, getDocs, jump, getComments }) {
       else waiting.textContent = `Building the PDF${seconds}\nThe first build of a document is the longest.`;
     }, PROGRESS_EVERY_MS);
     try {
+      const from = getDocs().saved; // what is on disk now: a save during the build asks for another one
       const result = await api('POST', '/api/latex/build', { path });
       clearInterval(progressTimer);
       const failed = showResult(result);
       if (result.pdf !== null && result.pdf !== version) {
         const first = !pdf.hasDocument();
-        await load(result.pdf);
+        await load(result.pdf, from);
         // The mark moves to the line's new place. The pane only scrolls for the first PDF:
         // after a rebuild the reader is where they chose to be.
         if (wanted) revealNow(first);
