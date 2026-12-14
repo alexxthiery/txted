@@ -61,3 +61,37 @@ test('lineMap: an edit inside one line, or no edit at all, moves nothing', () =>
     assert.deepEqual([0, 3, 5].map(map.toOld), [0, 3, 5]);
   }
 });
+
+test('lineMap: lines between two separate edits keep their exact place', () => {
+  // A first comment adds a line at the top of the file and changes a line far below: taken as one
+  // replacement of everything between, each line in between was looked up one line off in the PDF.
+  const saved = ['% root', '\\section{A}', 'one', 'two', 'three', 'A claim here.', 'after', 'end'].join('\n');
+  const current = ['% root', 'DEFINITION', '\\section{A}', 'one', 'two', 'three', 'A \\cmt{claim}{x} here.', 'after', 'end'].join('\n');
+  const map = lineMap(saved, current);
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 7].map(map.toNew), [0, 2, 3, 4, 5, 6, 7, 8]);
+  assert.deepEqual([0, 2, 3, 4, 5, 6, 7, 8].map(map.toOld), [0, 1, 2, 3, 4, 5, 6, 7]);
+  assert.equal(map.toOld(1), 1, 'a line that is new maps to the line that follows it');
+});
+
+test('lineMap: lines added, removed and rewritten in several places', () => {
+  const current = ['NEW', 'zero', 'two', 'THREE', 'four', 'five', 'six'].join('\n'); // + NEW, - one, three rewritten, + six
+  const map = lineMap(SAVED, current);
+  assert.deepEqual([0, 2, 3, 4, 5].map(map.toNew), [1, 2, 3, 4, 5]);
+  assert.equal(map.toNew(1), 2, 'a removed line maps to the line that took its place');
+  assert.deepEqual([1, 2, 3, 4, 5].map(map.toOld), [0, 2, 3, 4, 5]);
+  assert.deepEqual([0, 6].map(map.toOld), [0, 5], 'a line added at an end maps to the nearest line there is');
+  // Lines removed at the very end: nothing took their place, the last line that is left stands for them.
+  const short = lineMap(SAVED, 'zero\none');
+  assert.deepEqual([0, 1, 2, 5].map(short.toNew), [0, 1, 1, 1]);
+});
+
+test('lineMap: between edits that are too many to tell apart, lines land inside the changed part', () => {
+  // A paste of a thousand other lines between two edits: no exact answer is worth the time on every keystroke.
+  const body = (prefix) => Array.from({ length: 300 }, (_, i) => `${prefix} ${i}`);
+  const saved = ['top', ...body('old'), 'kept', 'bottom'].join('\n');
+  const current = ['top', ...body('new'), 'kept', 'BOTTOM'].join('\n');
+  const map = lineMap(saved, current);
+  assert.equal(map.toNew(0), 0);
+  const between = map.toNew(301);
+  assert.ok(between >= 1 && between <= 302, `line 301 maps to ${between}`);
+});

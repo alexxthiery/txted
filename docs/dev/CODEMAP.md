@@ -26,7 +26,7 @@ src/                    the browser page, bundled by esbuild into dist/; one fol
     comments.js         parse, list, format, validate comments (shared with the CLI)
     filesyntax.js       which comment syntax a file uses: its syntax line, the default, that of its paper, or the setting; adding, removing, rewriting
     filetypes.js        file extension -> file type (shared with the CLI)
-    textdiff.js         smallest replacement between two texts; line numbers across it
+    textdiff.js         smallest replacement between two texts; where the lines of one are in the other
     locate.js           rendered block <-> source line, which blocks to redraw, placeholder height
     mdmath.js           $...$, $$...$$ and \begin{align} ... rules for markdown-it
     mdattrs.js          Pandoc's attribute lists: {#id .class key="value"}
