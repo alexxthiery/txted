@@ -43,10 +43,19 @@ export function createTexView(container, { path, getDocs, jump, getComments }) {
     toSavedLine: (line) => lines().toOld(line),
     onOther: (file, line) => jump(file, line, { edit: true }),
   });
-  container.replaceChildren(el('div', { className: 'pdf-tools' }, badge, pdf.backControl, notes.toggle, pdf.zoomControl), status, waiting, pdf.pages);
+  // A build file that an earlier run left broken keeps a paper failing, save after save: the way out.
+  const rebuild = el('button', {
+    className: 'pdf-rebuild',
+    textContent: 'Rebuild',
+    title: 'Build the PDF again from nothing, from the saved files.\nFor errors that stay although the source is right.',
+    onmousedown: (event) => event.preventDefault(), // the cursor stays in the source
+    onclick: () => { fresh = true; build(); },
+  });
+  container.replaceChildren(el('div', { className: 'pdf-tools' }, badge, pdf.backControl, rebuild, notes.toggle, pdf.zoomControl), status, waiting, pdf.pages);
 
   let version = null; // which build of the PDF is on screen
   let stale = true; // the files changed since the last build was asked for
+  let fresh = false; // the next build is to start from nothing (the Rebuild button)
   let building = false;
   let wanted = null; // {line, scroll}: the source line to mark, once possible
   let revealTimer = null;
@@ -131,7 +140,9 @@ export function createTexView(container, { path, getDocs, jump, getComments }) {
     }, PROGRESS_EVERY_MS);
     try {
       const from = getDocs().saved; // what is on disk now: a save during the build asks for another one
-      const result = await api('POST', '/api/latex/build', { path });
+      const clean = fresh;
+      fresh = false;
+      const result = await api('POST', '/api/latex/build', clean ? { path, fresh: 1 } : { path });
       clearInterval(progressTimer);
       const failed = showResult(result);
       if (result.pdf !== null && result.pdf !== version) {

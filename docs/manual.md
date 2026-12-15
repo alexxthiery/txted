@@ -93,6 +93,7 @@ It needs `latexmk` and `synctex` (part of TeX Live and MacTeX); without them the
 - Commented text is also shown in the comment color after the next build. The preview defines the comment macro itself, so `\cmt` needs no definition for it. A comment builds wherever it builds with the paper's own definition of the macro: on a whole formula, on a row of an alignment or of a table, on an exponent. A part of a formula keeps its own color (the note beside the page marks it), and a comment that runs over several cells is colored up to the end of the first.
 - Zoom with the `-` / `+` buttons at the top right of the pane, by pinching, or with `Cmd`-scroll; a click on the percentage fits the page to the pane again.
 - Build files (`.aux`, `.log`, the PDF) go to `~/.txted/build/`, never next to your document.
+- **Rebuild**, above the PDF, builds it again from nothing: the build files of the paper are removed first, then the saved files are typeset as on a first build, which takes longer than a build after a save. You do not need it to see a change: saving does that. It is for an error that stays listed although the source is right, which happens when an earlier build left a broken file behind, or when what was missing (a package, a font) has been installed since.
 - The engine is pdfLaTeX, unless the paper is written for another one: LuaLaTeX when a file of it loads fonts by name (`fontspec`, `unicode-math`, `polyglossia`, `\setmainfont`), as the papers Pandoc makes do, or runs Lua (`luacode`, `\directlua`); XeLaTeX when it loads what only XeLaTeX has (`xeCJK`, `mathspec`). A line `% !TEX program = xelatex` (or `pdflatex`, `lualatex`) in the main file decides instead, and a `latexmkrc` that sets `$pdf_mode` is respected. Shell escape is off.
 
 ## Sidebar: files and outline
@@ -206,7 +207,7 @@ The details are in [docs/comment-format.md](comment-format.md#which-syntax-a-fil
 | LaTeX preview: "... did not build: references into it may show as ??" | The document reads labels of another one that has errors. Open that one, fix what its preview lists, save |
 | LaTeX preview: "Unicode character ... not set up for use with LaTeX" | The paper has characters pdfLaTeX cannot print. If it was made for XeLaTeX or LuaLaTeX, add a first line to the main file: `% !TEX program = xelatex` |
 | LaTeX preview: a font "cannot be found" or is "not loadable" | With XeLaTeX, a font asked for by its name must be installed in the system; one that only the TeX installation has is found by LuaLaTeX. Remove a `% !TEX program = xelatex` line, or install the font |
-| LaTeX preview looks stuck on old errors | Delete the document's folder under `~/.txted/build/`; the next save builds from scratch |
+| LaTeX preview looks stuck on old errors | Click **Rebuild** above the PDF: it builds from nothing |
 
 The log is `~/.txted/server.log`, one JSON object per line; it records events and paths, never file contents.
 The folder `~/.txted/` is readable by you only, since the history holds copies of your documents.
@@ -274,7 +275,7 @@ On GitHub, every push installs from a clean checkout, builds and runs the unit t
 - The Markdown preview has no footnotes, and a comment whose text spans several paragraphs is highlighted only in part.
 - A comment made in the Markdown preview cannot be on a part of a word or of a formula, nor run over two paragraphs; one that would start outside text in `_underscores_` and end inside it is refused (inside it, or with `*asterisks*`, it works). The LaTeX preview has no such selection.
 - Of Pandoc's Markdown the preview draws what [Preview (Markdown)](#preview-markdown) lists, not more: no citations (`[@key]`), no cross-references, no numbers on formulas and theorems, no attributes on pictures and links, no link to a heading by the name Pandoc generates for it. An environment KaTeX does not know (`multline`, `flalign`, `eqnarray`) is shown as its source, in red.
-- The LaTeX preview follows saves, not typing. Its jumps and its notes are exact to the line, not to the word; after heavy unsaved rewriting a note can sit a line or two off until you save. Text in the PDF cannot be selected or searched. A change of the comment color shows in the PDF after the next change to the document.
+- The LaTeX preview follows saves, not typing. Its jumps and its notes are exact to the line, not to the word; after heavy unsaved rewriting a note can sit a line or two off until you save. Text in the PDF cannot be selected or searched. A change of the comment color shows in the PDF after the next change to the document, or at once with **Rebuild**.
 - Comments cannot be nested or overlap.
 - Comments are rewritten in another syntax one file at a time, from the Settings panel; there is no rewrite of a whole folder or paper. To move a paper to another macro, rewrite each of its files: each gets the definition of the new macro, unless the paper defines it.
 - Markdown files are not tied to each other: in a folder of files from someone with other delimiters, a file without comments gets its first one with your delimiters.

@@ -58,6 +58,7 @@ docker run --rm --ipc=host -v /tmp/txted-linux:/app -w /app mcr.microsoft.com/pl
 | `pandoc-markdown` | a paper written for Pandoc: title block from the header of settings, TeX environments, boxes, hidden attributes, a citation that leads to its reference |
 | `latex-preview`, `pdf-links`, `build-reason`, `pdf-notes` | the built PDF, its links, why it was rebuilt, comments as notes beside it (need TeX) |
 | `pdf-note-span` | the note of a comment over several source lines marks all of its text in the PDF, built or just typed (needs TeX) |
+| `rebuild` | the Rebuild button: a paper that keeps failing on a broken build file builds again from nothing (needs TeX) |
 | `latex-engine` | a paper that loads fonts by name is typeset with LuaLaTeX without saying so (needs TeX) |
 | `paper-comments`, `paper-outline` | the panels of a LaTeX paper made of several files |
 | `comment-macro` | a LaTeX file gets the definition of its comment macro with its first comment and loses it with its last; not when the paper defines the macro |

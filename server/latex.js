@@ -99,9 +99,11 @@ export function createLatex({ home, log, run = runProcess, tools = findTool }) {
     return { project, folder, rootDir: path.dirname(project.root), pdf: path.join(folder, `${stem}.pdf`), logFile: path.join(folder, `${stem}.log`) };
   }
 
-  /** One latexmk run on a main document, with what it needs in place. */
-  function runLatexmk({ project, folder, rootDir }, latexmk, folders) {
+  /** One latexmk run on a main document, with what it needs in place. `fresh`: from nothing, see build. */
+  function runLatexmk({ project, folder, rootDir }, latexmk, folders, fresh) {
     const { root } = project;
+    // Here and not earlier: this is the document's turn, no other run is writing in the folder.
+    if (fresh) fs.rmSync(folder, { recursive: true, force: true });
     fs.mkdirSync(folder, { recursive: true });
     // TeX writes an .aux file per \include, in the same sub-folder, and does not create folders.
     for (const sub of project.auxFolders) fs.mkdirSync(path.join(folder, sub), { recursive: true });
@@ -138,14 +140,14 @@ export function createLatex({ home, log, run = runProcess, tools = findTool }) {
    * Typeset a main document, after any run on it that is under way: it may be asked for itself and
    * for a document that reads its labels at once, and two runs in one folder corrupt each other's files.
    */
-  function typeset(places, latexmk, folders) {
+  function typeset(places, latexmk, folders, fresh = false) {
     const { root } = places.project;
-    const turn = (turns.get(root) ?? Promise.resolve()).then(() => runLatexmk(places, latexmk, folders));
+    const turn = (turns.get(root) ?? Promise.resolve()).then(() => runLatexmk(places, latexmk, folders, fresh));
     turns.set(root, turn.catch(() => {}));
     return turn;
   }
 
-  async function compile(places) {
+  async function compile(places, fresh) {
     const { project, rootDir, pdf, logFile } = places;
     const { root } = project;
     const folders = searchPath();
@@ -160,7 +162,7 @@ export function createLatex({ home, log, run = runProcess, tools = findTool }) {
       const outcome = await typeset(placesOf(other), latexmk, folders);
       if (outcome.code !== 0 || outcome.timedOut) unbuilt.push(path.basename(other));
     }
-    const { code, stdout, timedOut } = await typeset(places, latexmk, folders);
+    const { code, stdout, timedOut } = await typeset(places, latexmk, folders, fresh);
     const ms = Date.now() - started;
 
     const errors = timedOut || !fs.existsSync(logFile) ? [] :
@@ -169,24 +171,31 @@ export function createLatex({ home, log, run = runProcess, tools = findTool }) {
     if (timedOut) result.problem = `the build took longer than ${BUILD_TIMEOUT_MS / 1000} s and was stopped`;
     else if (code !== 0 && errors.length === 0) result.problem = `the build failed. latexmk said:\n${lastLines(stdout, 6)}`;
     else if (unbuilt.length) result.problem = `${unbuilt.join(', ')} did not build: references into ${unbuilt.length === 1 ? 'it' : 'them'} may show as "??". Open ${unbuilt.length === 1 ? 'it' : 'them'} to see why.`;
-    log.info('latex-build', { root, ok: result.ok, errors: errors.length, ms });
+    log.info('latex-build', { root, ok: result.ok, errors: errors.length, ms, fresh });
     return result;
   }
 
   /**
    * Build the main document of `filePath` from the files on disk.
    * One build at a time per document; requests made during a build share the next one.
+   * `fresh`: from nothing. The build files of the document (its folder under the state folder, the PDF with it)
+   * are removed first: one that an earlier run left broken is otherwise read again by every later run.
+   * @param {string} filePath
+   * @param {{fresh?: boolean}} [options]
    * @returns {Promise<{root: string, ok: boolean, errors: object[], changed: string[], pdf: number|null, ms: number, problem?: string}>}
    *   `changed`: the source files whose change caused this build (empty when nothing had to be built);
    *   `pdf`: version (modification time) of the PDF now available, or null if there is none;
    *   `problem`: a failure that is not an error in the document.
    */
-  function build(filePath) {
+  function build(filePath, { fresh = false } = {}) {
     const places = placesOf(filePath);
-    const queue = queues.get(places.project.root) ?? { running: null, waiting: null };
+    const queue = queues.get(places.project.root) ?? { running: null, waiting: null, fresh: false };
     queues.set(places.project.root, queue);
+    queue.fresh ||= fresh; // whoever shares the next build gets it from nothing as well
     const launch = () => {
-      queue.running = compile(placesOf(filePath)).finally(() => { queue.running = null; });
+      const clean = queue.fresh;
+      queue.fresh = false;
+      queue.running = compile(placesOf(filePath), clean).finally(() => { queue.running = null; });
       return queue.running;
     };
     if (!queue.running && !queue.waiting) return launch();

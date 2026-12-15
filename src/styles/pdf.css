@@ -39,8 +39,8 @@
 .pdf-note.elsewhere { border-left-style: double; }
 .pdf-note-band { position: absolute; box-sizing: content-box; padding: 1px 3px; margin: -1px -3px; border-radius: 2px; pointer-events: none; background: color-mix(in srgb, var(--cmt) 20%, transparent); }
 .pdf-note-band.lit { background: color-mix(in srgb, var(--cmt) 45%, transparent); }
-.pdf-notes-toggle { padding: 1px 9px; border-radius: 6px; font-size: 12px; color: var(--muted); opacity: 0.55; transition: opacity 0.15s; }
-#preview.pdf:hover .pdf-notes-toggle { opacity: 1; }
+.pdf-notes-toggle, .pdf-rebuild { padding: 1px 9px; border-radius: 6px; font-size: 12px; color: var(--muted); opacity: 0.55; transition: opacity 0.15s; }
+#preview.pdf:hover .pdf-notes-toggle, #preview.pdf:hover .pdf-rebuild { opacity: 1; }
 /* The PDF's own links: areas over the picture. */
 .pdf-link { position: absolute; border-radius: 2px; cursor: pointer; }
 .pdf-link:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); outline: 1px solid color-mix(in srgb, var(--accent) 50%, transparent); }

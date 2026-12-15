@@ -139,7 +139,7 @@ Put new logic in the lowest layer that can hold it: that is what makes it testab
 | `PUT /api/draft?path`, `DELETE /api/draft?path[&discard=1]` | keep or remove the unsaved text of a document; with `discard` it goes to history first |
 | `GET /api/view?path` | a local file as it is, for a browser tab or a picture in the preview: pictures and PDFs with their type, other text as `text/plain`; a refusal is a sentence in plain text (404), not JSON |
 | `GET /api/dir?path` | sub-folders and documents of a folder, with modification times and a flag on files that have a draft |
-| `POST /api/latex/build?path` | build the main document of a LaTeX file from the files on disk: `{root, ok, errors, changed, pdf, ms, problem?}`; `pdf` is the version of the PDF now available, `changed` the source files whose change caused the build |
+| `POST /api/latex/build?path&fresh` | build the main document of a LaTeX file from the files on disk: `{root, ok, errors, changed, pdf, ms, problem?}`; `pdf` is the version of the PDF now available, `changed` the source files whose change caused the build; with `fresh=1` the build files of the document are removed first (the Rebuild button) |
 | `GET /api/latex/pdf?path` | the built PDF (bytes, not JSON) |
 | `GET /api/latex/to-pdf?path&line` | where a source line is in the PDF: `{place: {page, x, y, width, height} or null}`, in PDF points from the top left |
 | `GET /api/latex/outline?path` | structure of every file of the paper: `{root, files: [{path, name, draft, headings, includes: [{path, line}]}]}`; the page puts it in reading order (`paperOutline`) |

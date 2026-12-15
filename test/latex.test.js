@@ -162,6 +162,67 @@ test('one build at a time per document: requests made meanwhile share a single f
   assert.ok(results.every((result) => result === results[0]));
 });
 
+test('a build from scratch clears the build files of the paper, and nothing else, before TeX runs', async (t) => {
+  // A build file left broken by an earlier run (an .aux cut short) is read again by every later run:
+  // the errors stay although the source is right. Before, the only way out was to delete the folder by hand.
+  const dir = project(t, { 'main.tex': `${MAIN}\\include{sections/intro}\\end{document}`, 'sections/intro.tex': 'Intro' });
+  const home = tempDir(t);
+  const main = path.join(dir, 'main.tex');
+  const other = path.join(buildFolder(home, path.join(dir, 'other.tex')), 'other.aux');
+  fs.mkdirSync(path.dirname(other), { recursive: true });
+  fs.writeFileSync(other, 'of another paper');
+  const seen = [];
+  const { run } = fakeRun((call) => {
+    seen.push(fs.readdirSync(call.outdir).sort());
+    fs.writeFileSync(path.join(call.outdir, 'main.aux'), '\\broken{');
+    fs.writeFileSync(path.join(call.outdir, 'main.pdf'), '%PDF');
+    return { code: 0 };
+  });
+  const latex = createLatex({ home, log, run, tools });
+  await latex.build(main);
+  await latex.build(main);
+  await latex.build(main, { fresh: true });
+  await latex.build(main);
+
+  assert.deepEqual(seen, [
+    ['sections'],
+    ['main.aux', 'main.pdf', 'sections'], // an ordinary build keeps what the last one wrote: that is what makes it fast
+    ['sections'], // from scratch: nothing of the last one, and the folder TeX needs for sections/intro.aux is there again
+    ['main.aux', 'main.pdf', 'sections'], // asked once, done once
+  ]);
+  assert.equal(fs.readFileSync(other, 'utf8'), 'of another paper', 'the build files of another paper stay');
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['main.tex', 'sections'], 'the folder of the document is not touched');
+  assert.equal(fs.readFileSync(path.join(dir, 'sections/intro.tex'), 'utf8'), 'Intro');
+});
+
+test('a build from scratch asked for during a build waits for it, then is the next build', async (t) => {
+  // Clearing the folder under a running TeX would take its files away while it writes them.
+  const dir = project(t, { 'main.tex': `${MAIN}\\end{document}` });
+  const main = path.join(dir, 'main.tex');
+  const seen = [];
+  let release;
+  const { run, calls } = fakeRun(async (call) => {
+    seen.push(fs.readdirSync(call.outdir));
+    fs.writeFileSync(path.join(call.outdir, 'main.aux'), 'x');
+    await new Promise((resolve) => { release = resolve; });
+    assert.ok(fs.existsSync(path.join(call.outdir, 'main.aux')), 'the folder was cleared while TeX was running in it');
+    return { code: 0 };
+  });
+  const latex = createLatex({ home: tempDir(t), log, run, tools });
+  const first = latex.build(main);
+  await new Promise((resolve) => setImmediate(resolve));
+  const later = [latex.build(main), latex.build(main, { fresh: true }), latex.build(main)];
+  await new Promise((resolve) => setImmediate(resolve));
+  release();
+  await first;
+  await new Promise((resolve) => setImmediate(resolve));
+  release();
+  const results = await Promise.all(later);
+  assert.equal(calls.length, 2, 'the requests made meanwhile still share one build');
+  assert.ok(results.every((result) => result === results[0]));
+  assert.deepEqual(seen, [[], []], 'and that one starts from nothing, whichever of them asked for it');
+});
+
 // A book in volumes: two.tex reads the labels of one.tex (\externaldocument of the xr package).
 const VOLUMES = {
   'one.tex': `${MAIN}\\section{First}\\label{sec:first}\n\\include{parts/deep}\n\\end{document}\n`,

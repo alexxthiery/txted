@@ -22,7 +22,7 @@ async function startTestServer(t) {
   const latex = {
     calls: [],
     pdf: path.join(docs, 'built.pdf'),
-    build: async (file) => { latex.calls.push(['build', file]); return { root: file, ok: true, errors: [], pdf: 12, ms: 3 }; },
+    build: async (file, options) => { latex.calls.push(['build', file, ...(options?.fresh ? ['from scratch'] : [])]); return { root: file, ok: true, errors: [], pdf: 12, ms: 3 }; },
     pdfFile: (file) => { latex.calls.push(['pdfFile', file]); return latex.pdf; },
     toPdf: async (file, line) => { latex.calls.push(['toPdf', file, line]); return { page: 2, x: 1, y: 2, width: 3, height: 4 }; },
     toSource: async (file, page, x, y) => { latex.calls.push(['toSource', file, page, x, y]); return { file, line: 9 }; },
@@ -445,6 +445,9 @@ test('the LaTeX routes hand the document to the build service and return its ans
   const source = await call('GET', '/api/latex/to-source', { query: { path: file, page: '3', x: '120.5', y: '300' } });
   assert.deepEqual(source.json, { source: { file, line: 9 } });
   assert.deepEqual(latex.calls, [['build', file], ['toPdf', file, 7], ['toSource', file, 3, 120.5, 300]]);
+  // The Rebuild button: the same route, told to clear the build files first.
+  await call('POST', '/api/latex/build', { query: { path: file, fresh: '1' } });
+  assert.deepEqual(latex.calls.at(-1), ['build', file, 'from scratch']);
 
   // The PDF goes out as the bytes on disk, not as JSON.
   const bytes = Buffer.from([0x25, 0x50, 0x44, 0x46, 0x00, 0xff, 0x0a]);
@@ -467,6 +470,12 @@ test('the LaTeX routes refuse other file types, malformed numbers, a PDF that is
     assert.equal((await call('GET', '/api/latex/to-pdf', { query })).status, 400, JSON.stringify(query));
   }
   assert.equal((await call('GET', '/api/latex/to-source', { query: { path: tex, page: '1', x: 'NaN', y: '3' } })).status, 400);
+  // A misspelt request must not pass for an ordinary build, nor for one that clears files.
+  const builds = latex.calls.length;
+  const unclear = await call('POST', '/api/latex/build', { query: { path: tex, fresh: 'no' } });
+  assert.equal(unclear.status, 400);
+  assert.match(unclear.json.error, /"fresh"/);
+  assert.equal(latex.calls.length, builds);
   const noPdf = await call('GET', '/api/latex/pdf', { query: { path: tex } });
   assert.equal(noPdf.status, 400);
   assert.match(noPdf.json.error, /no PDF/);

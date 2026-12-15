@@ -172,7 +172,11 @@ export function createRoutes({ home, log, choosePath = chooseSavePath, latex = c
       return { config };
     },
     // LaTeX preview: the PDF of the main document that the file belongs to.
-    'POST /api/latex/build': (url) => latex.build(texPath(url)),
+    'POST /api/latex/build': (url) => {
+      const fresh = url.searchParams.get('fresh');
+      if (fresh !== null && fresh !== '1') throw new InvalidInput('query parameter "fresh" must be 1 when it is given (build from nothing)');
+      return latex.build(texPath(url), { fresh: fresh === '1' });
+    },
     'GET /api/latex/pdf': (url) => {
       const pdf = latex.pdfFile(texPath(url));
       if (!fs.existsSync(pdf)) throw new InvalidInput('no PDF has been built for this document yet');
